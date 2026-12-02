@@ -13,6 +13,7 @@ There is no rotation anywhere: the lattice never rotates.
 """
 from __future__ import annotations
 
+import sys as _sys
 import time as _time
 from dataclasses import dataclass, field, replace
 from typing import Optional
@@ -77,6 +78,8 @@ class Report:
     ground_z: float                    # GS's plane under the sensor, aligned-local frame
     dt_ms: float
     keypoints: Optional[KeypointReport] = None
+    lanes: dict = field(default_factory=dict)   # s per stage: preprocess, ground (gate re-seeds too), mos (with
+                                               # the online labels the keypoint lane asks for), keypoints
 
 
 class Gelifish:
@@ -100,6 +103,9 @@ class Gelifish:
         self._R = np.eye(3)
         self._t = np.zeros(3)                       # sensor position, aligned-local
         self._plane = None                          # GS's plane in the aligned-local frame
+        self.gate_events = []                       # (scan index, h rejected, h re-seeded, kept last plane)
+        self._good = None                           # GS's last plane within the gate, sensor frame
+        self._held = 0                              # scans it has been kept in a row since
 
     # ------------------------------------------------------------------
 
@@ -125,6 +131,7 @@ class Gelifish:
             raise ValueError("scan.T_ws must have shape (4, 4)")
         n_in = int(P.shape[0])
         P = np.ascontiguousarray(P[:, :3]) if scan.preprocessed else self.preprocess(P)
+        t1 = _time.perf_counter()
         stamp = float(scan.stamp) if scan.stamp is not None else float(k)
         if self._origin is None:
             self._origin = T_ws[:3, 3].copy()
@@ -135,7 +142,29 @@ class Gelifish:
         R, t = T_ws[:3, :3], T_ws[:3, 3] - self._origin
         Pa = P @ R.T + t
         plane = self.ground.local_plane(R, t)
+        gc = cfg.ground
+        kept = ""
+        if gc.gate > 0.0 and abs((t[2] - plane.gz) - gc.h_nom) > gc.gate:
+            h0 = float(t[2] - plane.gz)
+            self.ground.reset()                         # reject; re-seed (RANSAC) on this scan
+            self.ground.update(P, preprocessed=True)
+            plane = self.ground.local_plane(R, t)
+            h1, kept = float(t[2] - plane.gz), ""
+            if abs(h1 - gc.h_nom) > gc.gate and self._good is not None:
+                if self._held < gc.hold_max:
+                    self.ground.set_plane(*self._good)  # the re-seed is off too: keep the last good plane
+                    plane = self.ground.local_plane(R, t)
+                    h1, kept = float(t[2] - plane.gz), "kept last plane"
+                    self._held += 1
+                else:
+                    kept = "cap reached"                # held hold_max scans in a row: take the re-seed
+            self.gate_events.append((k, h0, h1, kept))
+            print(f"[gelifish gate] origin {self._origin[0]:.1f} {self._origin[1]:.1f} k {k} "
+                  f"h {h0:.2f} -> {h1:.2f}{f' ({kept})' if kept else ''}", file=_sys.stderr, flush=True)
+        if gc.gate > 0.0 and abs((t[2] - plane.gz) - gc.h_nom) <= gc.gate and kept != "kept last plane":
+            self._good, self._held = self.ground.plane, 0
         self._P, self._R, self._t, self._plane = P, R, t, plane
+        t2 = _time.perf_counter()
 
         # MOS: takes the scan first (its ring is what the seen-through test reads, and the online
         # labels that clean the map vote against the scans before it).
@@ -143,6 +172,7 @@ class Gelifish:
             ground_mask = (self.ground.labels(P, cfg.mos.grow_ground)
                   if cfg.mos.enabled and cfg.mos.grow and cfg.mos.grow_ground > 0.0 else None)
             self.mos.update(Pa, t, plane, stamp, ground_mask)
+        t3 = _time.perf_counter()
 
         # Keypoints: all of the scan, or without the points MOS calls moving.  The ring above keeps
         # them: a mover is a return.
@@ -151,13 +181,15 @@ class Gelifish:
             Pm = Pa
             if cfg.keypoints.clean:
                 mov = self.mos.online()
+                t3 = _time.perf_counter()        # MOS labels the scan when first asked: MOS's time
                 if mov.any():
                     Pm = Pa[~mov]
             kp_report = self.keypoints.update(Pm, t, plane, stamp, k)
+        t4 = _time.perf_counter()
 
         return Report(scan_index=k, n_points_in=n_in, n_points_voxelized=int(P.shape[0]),
-                      ground_z=float(plane.gz), dt_ms=(_time.perf_counter() - t0) * 1e3,
-                      keypoints=kp_report)
+                      ground_z=float(plane.gz), dt_ms=(t4 - t0) * 1e3, keypoints=kp_report,
+                      lanes=dict(preprocess=t1 - t0, ground=t2 - t1, mos=t3 - t2, keypoints=t4 - t3))
 
     # ------------------------------------------------------------------
     #  Outputs, for the scan update saw last (per point of ``scan``)
@@ -192,11 +224,12 @@ class Gelifish:
             raise RuntimeError("moving_labels_delayed needs mos.enabled")
         return self.mos.delayed(lag)
 
-    def keypoints_world(self, persistent_only: bool = True) -> Keypoints:
-        """Persistent keypoints in the **world** frame, with ``T_ground``."""
+    def keypoints_world(self, persistent_only: bool = True, since: Optional[int] = None) -> Keypoints:
+        """Persistent keypoints in the **world** frame, with ``T_ground``.  ``since``: leave out
+        the tracks retired before that scan (:meth:`KeypointEstimator.keypoints`)."""
         if self.keypoints is None:
             raise RuntimeError("keypoints_world needs keypoints.enabled")
-        kp = self.keypoints.keypoints(persistent_only)
+        kp = self.keypoints.keypoints(persistent_only, since=since)
         if self._origin is None:
             return replace(kp, T_ground=np.eye(4))
         return replace(kp, p=kp.p + self._origin, T_ground=self.T_ground())

@@ -34,6 +34,13 @@ ground:                     # 🛣️ GS: pose-free, each scan alone in its sens
   ransac_min_inliers: 200
   cells: true               # patches on `cell_size` columns; off: labels against the plane alone (the paper's "Patches" ablation)
   shear: true               # downstream, not GS: slice heights against the plane's gradient, not one scalar
+  z_min: 0.0                # m over the previous plane (with a 2 m margin): the region of interest
+  z_max: 20.0
+
+  ## -- Sanity gate (pipeline): the plane is re-seeded when the sensor's height over it leaves h_nom +- gate --
+  gate: 3.0                 # m, 0 = off; h from -1 to 5 m holds any car or ground-robot mount, so it fires only on a plane that ran away
+  h_nom: 2.0                # m, nominal mount height over the road
+  hold_max: 50              # scans (~5 s at 10 Hz) the last good plane may be kept in a row
 
 mos:                        # 🚗 MOS: free-space cues voting on the scan, then region growing
   ##Tune the first group; the second was set once and is not expected to move with the scene or the sensor.

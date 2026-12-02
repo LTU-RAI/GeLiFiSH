@@ -60,6 +60,8 @@ void bind_ground(py::module_& m) {
            py::arg("P"), py::arg("delta"),
            "Ground labels of sensor-frame points: height below delta, wall feet excluded.")
       .def("reset", &GroundSegmenter::reset, "Forget the plane: the next scan seeds it.")
+      .def("set_plane", &GroundSegmenter::set_plane, py::arg("gz"), py::arg("gx"), py::arg("gy"),
+           "Take (height under the sensor, gx, gy) as the plane; drops the scan's patches.")
       .def_property_readonly("plane",
                              [](const GroundSegmenter& g) {
                                return py::make_tuple(g.gz(), g.gx(), g.gy());

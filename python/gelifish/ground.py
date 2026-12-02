@@ -96,6 +96,17 @@ class GroundConfig:
     # The ground band downstream: a point under it over the plane is ground for the moving-object
     # and keypoint lanes (seed ceiling, free-space exclusion).  Also GS's seed band.
     band: float = 0.3                  # m
+    # Sanity gate (pipeline): when the sensor's height over this scan's plane, h = t_z - gz in the
+    # aligned-local frame, is off ``h_nom`` by more than ``gate`` m, the fit is rejected and the
+    # plane re-seeded from this scan alone (reset: the first-scan RANSAC on the low band within
+    # ``radius`` of the sensor).  When the re-seeded plane is off by more than ``gate`` too, the last
+    # plane within the gate (sensor frame) is kept for this scan and as the next one's prior, for at
+    # most ``hold_max`` consecutive scans; past that the re-seed is taken even off the gate, until a
+    # plane is within it again.  0: off.  On by default: 2.0 +- 3.0 m (h from -1 to 5 m) holds any
+    # car- or ground-robot mount, so it only fires on a plane that ran away
+    gate: float = 3.0                  # m
+    h_nom: float = 2.0                 # m, nominal mount height over the road
+    hold_max: int = 50                 # scans (~5 s at 10 Hz) the last good plane may be kept in a row
 
     def validate(self) -> None:
         for name in ("voxel", "radius", "cell_size", "wall_cell", "band"):
@@ -103,6 +114,10 @@ class GroundConfig:
                 raise ValueError(f"ground.{name} must be positive")
         if self.z_max <= self.z_min:
             raise ValueError("ground.z_max must exceed ground.z_min")
+        if self.gate < 0.0:
+            raise ValueError("ground.gate must be >= 0")
+        if self.hold_max < 0:
+            raise ValueError("ground.hold_max must be >= 0")
         if not 1 <= self.wall_layers <= 40:
             raise ValueError("ground.wall_layers must be in 1..40 (the veto looks at 40 layers)")
 
@@ -172,6 +187,11 @@ class GroundSegmenter:
         if not self.cfg.shear:
             lgx = lgy = 0.0
         return LocalPlane(float(t[2] + gz / n[2]), lgx, lgy, float(t[0]), float(t[1]))
+
+    def set_plane(self, gz: float, gx: float, gy: float) -> None:
+        """Take ``(gz, gx, gy)`` (sensor frame, as :attr:`plane`) as the plane of the scan in flight and
+        the next scan's prior; the scan's patches are dropped (labels against the plane alone)."""
+        self._gs.set_plane(float(gz), float(gx), float(gy))
 
     def reset(self) -> None:
         """Forget the plane; the next scan seeds it."""

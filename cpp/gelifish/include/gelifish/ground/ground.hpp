@@ -140,6 +140,11 @@ class GroundSegmenter {
   }
 
   void reset() { seeded_ = false; W_ = H_ = 0; }
+  // Take a plane as this scan's (and the next scan's prior), e.g. the last one a sanity gate kept;
+  // the scan's patches are dropped, so its heights and labels are against the plane alone.
+  void set_plane(double gz, double gx, double gy) {
+    gz_ = gz; gx_ = gx; gy_ = gy; seeded_ = true; W_ = H_ = 0;
+  }
   double gz() const { return gz_; }
   double gx() const { return gx_; }
   double gy() const { return gy_; }

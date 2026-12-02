@@ -77,7 +77,7 @@ class KeypointConfig:
     xy_max: float = 100.0              # ROI half-extent around the sensor
     # Local-maxima NMS window (odd).  Survivors within a slice are at least window // 2 + 1 cells apart.
     window: int = 3
-    # Per-slice detection cap, 0 = none.  Base's 256 cut ~23 % of persistent keypoints on KAIST05 Ouster OS2-128.
+    # Per-slice detection cap, 0 = none.  Base's 256 cut ~23 % of persistent keypoints on KAIST05 Ouster.
     max_kp_per_slice: int = 0
 
     # ---- Map -------------------------------------------------------------------
@@ -110,17 +110,17 @@ class KeypointConfig:
     # A detection is evidence only if the newest scan resampled at least this fraction of the cell's
     # occupied voxels.  Deliberately a ratio: an absolute count is implicitly a threshold on sensor
     # density.  Re-derive it if ``cell_size`` or ``buffer_voxel`` change (it scales as their ratio^2).
-    novel_frac: float = 0.35
+    novel_frac: float = 0.3
     gate_cells: float = 0.75           # association gate, x cell_size; at most 1
     # A track is eligible to be matched (or missed) only if observed within this many scans: a track
     # that left the ROI and returns after a loop is frozen and its re-observation spawns a new one,
     # never merged on drifted odometry.
-    assoc_recency: int = 20            # scans
+    assoc_recency: int = 50            # scans
 
     # ---- Persistence test ------------------------------------------------------
     # On evidence alone: persistent when the log-odds exceed tau and the track has m_min_novel hits.
     l_hit: float = 0.85                # log-odds per novel detection
-    l_miss: float = -0.40              # per seen-through miss (resampled-but-unmatched is a flicker, not a miss)
+    l_miss: float = -0.3               # per seen-through miss (resampled-but-unmatched is a flicker, not a miss)
     l_clamp: float = 8.0               # saturation; also the demotion hysteresis
     tau_logodds: float = 2.0           # accept (persistent) above +tau, drop candidates below -tau
     m_min_novel: int = 4               # novel detections required before a track can be persistent
@@ -335,9 +335,12 @@ class KeypointEstimator:
         n = np.maximum(np.asarray(n_novel, dtype=np.float64), 1.0)
         return (psi[None] + np.asarray(M2)) / (n * n)[:, None, None]
 
-    def keypoints(self, persistent_only: bool = True) -> Keypoints:
-        """The persistent tracks (every track with ``persistent_only=False``), chain order."""
-        s = self._est.snapshot()
+    def keypoints(self, persistent_only: bool = True, since: Optional[int] = None) -> Keypoints:
+        """The persistent tracks (every track with ``persistent_only=False``), chain order.
+        ``since``: without the tracks retired before scan ``since`` -- their ``last_scan`` is
+        earlier still, so a ``last_scan >= since`` filter after it keeps exactly what it would
+        have kept, while the cost stays with the recent tracks rather than the whole map."""
+        s = self._est.snapshot() if since is None else self._est.snapshot_since(int(since))
         mask = (s["state"] == int(KeypointState.PERSISTENT)
                 if persistent_only else np.ones(int(s["id"].size), dtype=bool))
         # Trust the shape only when the neighbourhood was accepted and actually held points.

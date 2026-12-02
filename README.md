@@ -17,7 +17,9 @@ raw scan ─► preprocess ─► ground (GS) ─► mos (MOS) ─► keypoints 
   no pose. A local plane near the sensor (prior: the previous scan's), ground
   patches grown from it on 1 m columns, and a point is ground within `delta` of its
   patch (else the plane) unless it is the foot of a wall. Needs only a roughly level
-  sensor. Its plane, carried into the local frame by the scan's pose, is the ground
+  sensor. A sanity gate in the pipeline re-seeds the plane when the sensor's height over it
+  leaves `ground.h_nom` ± `ground.gate` (2 ± 3 m), holding the last good plane for up to
+  `ground.hold_max` scans. Its plane, carried into the local frame by the scan's pose, is the ground
   reference of the two blocks below.
 - **mos** (`gelifish.mos`, MOS): a point is a seed when enough of the last 30 scans (a
   ring of range images) saw past it, counting only the views it could have been seen

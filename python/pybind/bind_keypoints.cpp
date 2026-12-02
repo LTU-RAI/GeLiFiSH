@@ -147,9 +147,12 @@ py::tuple cell_table(const Points& Q, double gz, double gx, double gy, double sx
                         to_array(o_sx), to_array(o_sy), to_array(o_sz), a_spread);
 }
 
-// Every track field as a dict of numpy arrays, live tracks then retired.
-py::dict tracks_to_dict(const std::vector<Keypoint>& live, const std::vector<Keypoint>& retired) {
-  const auto N = static_cast<py::ssize_t>(live.size() + retired.size());
+// Every track field as a dict of numpy arrays, live tracks then the retired
+// ones from index `r0` on.
+py::dict tracks_to_dict(const std::vector<Keypoint>& live, const std::vector<Keypoint>& retired,
+                        std::size_t r0 = 0) {
+  r0 = std::min(r0, retired.size());
+  const auto N = static_cast<py::ssize_t>(live.size() + retired.size() - r0);
   py::array_t<std::int64_t> id(N), slice_id(N), state(N), n_novel(N), n_seen(N), n_miss(N),
       n_flicker(N), first_scan(N), last_scan(N), last_novel_scan(N), n_shape(N), n_support(N);
   py::array_t<double> logodds(N), score(N), first_stamp(N), last_novel_stamp(N), St(N), t_ref(N);
@@ -200,7 +203,7 @@ py::dict tracks_to_dict(const std::vector<Keypoint>& live, const std::vector<Key
     ++i;
   };
   for (const auto& t : live) put(t);
-  for (const auto& t : retired) put(t);
+  for (std::size_t r = r0; r < retired.size(); ++r) put(retired[r]);
 
   py::dict d;
   d["id"] = id; d["mu"] = mu;
@@ -377,7 +380,14 @@ void bind_keypoints(py::module_& m) {
                              })
       .def("snapshot",
            [](const Estimator& e) { return tracks_to_dict(e.tracks(), e.retired()); },
-           "Every track field as a dict of arrays (live then retired).");
+           "Every track field as a dict of arrays (live then retired).")
+      .def("snapshot_since",
+           [](const Estimator& e, std::int64_t k0) {
+             return tracks_to_dict(e.tracks(), e.retired(), e.retired_from(k0));
+           },
+           py::arg("k0"),
+           "snapshot() without the tracks retired before scan k0 (their last_scan is before k0 too): "
+           "live then retired, in snapshot()'s order.");
 }
 
 }  // namespace gelifish

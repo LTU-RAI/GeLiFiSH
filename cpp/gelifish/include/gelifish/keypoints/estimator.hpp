@@ -492,7 +492,8 @@ class Estimator {
       if (rows.empty()) continue;
 
       // Cap per slice: keep the highest-scoring, ordered ascending by score
-      // (stable among exact ties).
+      // (stable among exact ties).  At base InLiER's 256 it bites (KAIST05
+      // Ouster: ~27% of detections), which is why the default is no cap (0).
       if (cfg_.max_kp_per_slice > 0 &&
           static_cast<std::int64_t>(rows.size()) > cfg_.max_kp_per_slice) {
         std::stable_sort(rows.begin(), rows.end(),
@@ -636,6 +637,7 @@ class Estimator {
       if (t.state == KpState::kPersistent) {
         if (!inside && (k - t.last_scan) > cfg_.assoc_recency) {
           retired_.push_back(t);
+          retired_at_.push_back(k);
         } else {
           keep.push_back(t);
         }
@@ -712,6 +714,12 @@ class Estimator {
 
   const std::vector<Keypoint>& tracks() const { return tracks_; }
   const std::vector<Keypoint>& retired() const { return retired_; }
+  // Index into retired() of the first track retired at scan k0 or later.  The
+  // ones before it retired earlier, so their last_scan is before k0 as well.
+  std::size_t retired_from(std::int64_t k0) const {
+    return static_cast<std::size_t>(
+        std::lower_bound(retired_at_.begin(), retired_at_.end(), k0) - retired_at_.begin());
+  }
   std::int64_t n_persistent() const { return n_persistent_; }
 
  private:
@@ -867,7 +875,8 @@ class Estimator {
 
   std::vector<Keypoint> tracks_;
   std::vector<Keypoint> retired_;
-  std::vector<char> active_;         // spatial mask from the last associate
+  std::vector<std::int64_t> retired_at_;  // the scan each retired_ track retired at: prune's k, ascending
+  std::vector<char> active_;        // spatial mask from the last associate
   std::int64_t next_id_ = 0;
   std::int64_t n_persistent_ = 0;
 };
