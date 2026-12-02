@@ -48,8 +48,7 @@ pip install --no-build-isolation -e "./python[viz]"      # viz: the live viewer,
 
 The core needs numpy, scipy, pyyaml and Eigen headers. OpenMP is used if found: the ring's votes,
 the voxel memory and the keypoint shapes split over `OMP_NUM_THREADS`, and the results do not
-depend on it. The `viz` extra adds pyridescence and base InLiER (only `gelifish/viz.py` imports
-it, and it needs a display). `--no-build-isolation` matters: with isolation the build tree records
+depend on it. The `viz` extra adds pyridescence (it needs a display). `--no-build-isolation` matters: with isolation the build tree records
 a throwaway `/tmp/pip-build-env` cmake, and the editable rebuild fails on every later import.
 Editing `cpp/` or `python/pybind/` rebuilds on import.
 

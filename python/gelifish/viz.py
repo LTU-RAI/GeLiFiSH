@@ -5,24 +5,111 @@ keypoint track with its state -- candidate or persistent, how much evidence it
 has, how repeatably the detector places it, what shape its neighbourhood has --
 and the scan coloured by the GS ground and MOS moving labels.
 
-:class:`Viewer` subclasses base InLiER's :class:`~inlier.viz.live.LiveViewer`
-(the `viz` extra), so the window, orbit camera, scene anchoring, pose triad and
-the play/pause/step pump are inherited rather than rewritten.  Only
-:meth:`~Viewer.on_frame` and the ImGui panel are ours.  This is the one module
-that imports base InLiER.
+:class:`Viewer` is a pyridescence window (the `viz` extra): an orbit camera, a
+scene anchored at the first pose (float32 buffers), a play / pause / step pump,
+and the ImGui panel.
 """
 from __future__ import annotations
 
 import atexit
+import contextlib
 import json
 import os
+import sys
+import time
 from pathlib import Path
 
 import numpy as np
-from inlier.viz.live import (CLOUD_SIZE, CUR_VOXEL, KP_SIZE, MAP_SIZE, TRAJ_COLOR, LiveViewer,
-                             _GREY, _TURBO, _VIRIDIS, _height_colors, _ramp, _to_world)
 
 from gelifish.keypoints import KeypointState
+
+#: Point sizes, in metres (``set_point_shape(size, metric=True, ...)``): keypoints are markers and
+#: hold their real-world size as you zoom, the clouds are texture.
+KP_SIZE = 0.33
+CLOUD_SIZE = 0.1
+MAP_SIZE = 0.05
+#: The scan is labelled at full resolution, then drawn one point per voxel of this size.
+CUR_VOXEL = 0.5
+TRAJ_COLOR = (1.00, 0.85, 0.10, 1.0)
+#: Black, not grey: the scan is grey-coded by height and a grey background takes the ramp's bottom.
+BG_COLOR = (0.0, 0.0, 0.0, 1.0)
+#: The pose triad, drawn as `glk.Lines` (a real thickness): short enough not to spear the scan.
+AXIS_LENGTH = 3.0
+AXIS_THICKNESS = 0.25
+
+#: Colour tables, interpolated between anchors: matplotlib's viridis (32) and turbo (16), sampled
+#: and written out (no matplotlib in the viz extra), and a grey ramp lifted off black so low points
+#: stay visible and stopped short of white so the markers keep it.
+_VIRIDIS = np.array([
+    [ 68,   1,  84], [ 71,  13,  96], [ 72,  24, 106], [ 72,  35, 116],
+    [ 71,  46, 124], [ 69,  56, 130], [ 66,  65, 134], [ 62,  74, 137],
+    [ 58,  84, 140], [ 54,  93, 141], [ 50, 101, 142], [ 46, 109, 142],
+    [ 43, 117, 142], [ 40, 125, 142], [ 37, 132, 142], [ 34, 140, 141],
+    [ 31, 148, 140], [ 30, 156, 137], [ 32, 163, 134], [ 37, 171, 130],
+    [ 46, 179, 124], [ 58, 186, 118], [ 72, 193, 110], [ 88, 199, 101],
+    [108, 205,  90], [127, 211,  78], [147, 215,  65], [168, 219,  52],
+    [192, 223,  37], [213, 226,  26], [234, 229,  26], [253, 231,  37],
+], dtype=np.float32)
+_TURBO = np.array([
+    [ 48,  18,  59], [ 65,  67, 167], [ 71, 113, 233], [ 62, 155, 254],
+    [ 34, 197, 226], [ 26, 228, 182], [ 70, 248, 132], [136, 255,  78],
+    [185, 246,  53], [225, 221,  55], [250, 186,  57], [253, 141,  39],
+    [240,  91,  18], [214,  53,   6], [175,  24,   1], [122,   4,   3],
+], dtype=np.float32)
+_GREY = np.linspace(60.0, 210.0, 16)[:, None].repeat(3, axis=1).astype(np.float32)
+
+
+@contextlib.contextmanager
+def _muted_stderr():
+    """Silence fd 2, C++ writes included, for the duration of the block."""
+    saved, devnull = os.dup(2), os.open(os.devnull, os.O_WRONLY)
+    try:
+        sys.stderr.flush()
+        os.dup2(devnull, 2)
+        yield
+    finally:
+        sys.stderr.flush()
+        os.dup2(saved, 2)
+        os.close(devnull)
+        os.close(saved)
+
+
+def _import_pyridescence():
+    """pyridescence's three modules (its import prints a C++ deprecation warning on fd 2, muted)."""
+    try:
+        with _muted_stderr():
+            from pyridescence import glk, guik, imgui
+    except ModuleNotFoundError as exc:  # pragma: no cover - install-dependent
+        raise ModuleNotFoundError("the live viewer needs pyridescence: "
+                                  'pip install --no-build-isolation "./python[viz]"') from exc
+    return glk, guik, imgui
+
+
+def _to_world(points: np.ndarray, pose: np.ndarray) -> np.ndarray:
+    R = np.asarray(pose[:3, :3], dtype=np.float32)
+    t = np.asarray(pose[:3, 3], dtype=np.float32)
+    return (np.asarray(points, dtype=np.float32) @ R.T) + t
+
+
+def _ramp(norm: np.ndarray, lut: np.ndarray) -> np.ndarray:
+    """Look ``norm`` (in 0..1) up in ``lut``, interpolating between anchors."""
+    x = np.clip(norm, 0.0, 1.0) * (len(lut) - 1)
+    lo_i = np.floor(x).astype(np.int32)
+    hi_i = np.minimum(lo_i + 1, len(lut) - 1)
+    frac = (x - lo_i)[..., None]
+    return lut[lo_i] * (1.0 - frac) + lut[hi_i] * frac
+
+
+def _height_colors(points: np.ndarray, lut: np.ndarray, span: tuple | None = None) -> np.ndarray:
+    """(m, 4) float32 RGBA coding each point's height through ``lut``; ``span`` pins the range."""
+    z = np.asarray(points, dtype=np.float64)[:, 2]
+    if span is None:
+        span = (float(z.min()), float(z.max())) if z.size else (0.0, 1.0)
+    lo, hi = span
+    norm = np.zeros_like(z) if hi <= lo else (z - lo) / (hi - lo)
+    rgba = np.ones((len(z), 4), dtype=np.float32)
+    rgba[:, :3] = _ramp(norm, lut) / 255.0
+    return rgba
 
 #: Track colour by shape class -- the same three classes the tokenizer bins
 #: into, so a colour here names a sub-bin there.
@@ -143,12 +230,27 @@ def ellipsoid_lines(mu: np.ndarray, S: np.ndarray, k: float = 3.0,
     return np.stack([P, np.roll(P, -1, axis=2)], axis=3).reshape(len(mu), -1, 3)
 
 
-class Viewer(LiveViewer):
+class Viewer:
     """A window that shows the pipeline's map, tracks and labels as they are built."""
 
     def __init__(self, est, *, sigma: float | None = None, title: str = "gelifish") -> None:
-        super().__init__(0.0, title=title)
+        self._glk, self._guik, self._imgui = _import_pyridescence()
+        self._viewer = self._guik.LightViewer.instance(title=title)
+        self._viewer.use_orbit_camera_control(200.0)
+        self._viewer.set_clear_color(np.array(BG_COLOR, dtype=np.float32))
         self._viewer.disable_xy_grid()      # the default grid sits at the anchor, under the first scan
+        # Paused on the first scan: the window opens with it drawn and waits, so the camera can be
+        # placed before the sequence runs.
+        self._playing = self._step = False
+        self._fps_cap = 0.0                 # 0 = unthrottled
+        self._last_frame_at = 0.0
+        self._index = 0
+        self._show_kp = self._show_scan = self._follow = True
+        self._axis_drawable = None
+        #: Scene anchor (the first pose), subtracted before anything is drawn: the buffers are
+        #: float32, which cannot hold large world coordinates to the centimetre.
+        self._origin = None
+        self._viewer.register_ui_callback("gelifish", self._ui)
         self._est = est
 
         self._traj: list = []
@@ -197,6 +299,54 @@ class Viewer(LiveViewer):
             SETTINGS.write_text(json.dumps({k: getattr(self, k) for k in _SAVED}, indent=1))
         except OSError:
             pass
+
+    # -- window ------------------------------------------------------------
+
+    def _anchor(self, pose_or_point) -> None:
+        """Fix the scene anchor, once, on the first thing that has a position."""
+        if self._origin is None:
+            p = np.asarray(pose_or_point, dtype=np.float64)
+            self._origin = (p[:3, 3] if p.shape == (4, 4) else p[:3]).copy()
+
+    def _local(self, points: np.ndarray) -> np.ndarray:
+        """World points, moved next to the anchor so float32 can hold them."""
+        return np.ascontiguousarray(np.asarray(points, dtype=np.float64) - self._origin,
+                                    dtype=np.float32)
+
+    def closed(self) -> bool:
+        return not self._viewer.ok()
+
+    def _axis(self):
+        """A pose triad with a real thickness, in the pose's own frame."""
+        if self._axis_drawable is None:
+            L = AXIS_LENGTH
+            verts = np.array([[0, 0, 0], [L, 0, 0], [0, 0, 0], [0, L, 0], [0, 0, 0], [0, 0, L]],
+                             dtype=np.float32)
+            cols = np.array([[1, 0, 0, 1], [1, 0, 0, 1], [0, 1, 0, 1], [0, 1, 0, 1],
+                             [0, 0.45, 1, 1], [0, 0.45, 1, 1]], dtype=np.float32)
+            self._axis_drawable = self._glk.Lines(AXIS_THICKNESS, verts, cols)
+        return self._axis_drawable
+
+    def finish(self) -> None:
+        """Hold the window open until it is closed, so the result stays up."""
+        self._playing = False
+        while self._viewer.spin_once():
+            pass
+
+    def _pump(self) -> None:
+        """Render, and honour pause / step / the speed cap."""
+        if self._fps_cap > 0.0:
+            wait = 1.0 / self._fps_cap - (time.perf_counter() - self._last_frame_at)
+            deadline = time.perf_counter() + max(0.0, wait)
+            while time.perf_counter() < deadline and self._viewer.spin_once():
+                pass
+        self._last_frame_at = time.perf_counter()
+        if not self._viewer.spin_once():
+            return
+        while not self._playing and not self._step:
+            if not self._viewer.spin_once():
+                return
+        self._step = False
 
     # -- drawing -----------------------------------------------------------
 

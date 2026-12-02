@@ -12,10 +12,7 @@ license = { text = "MIT" }
 dependencies = ["numpy>=1.23", "scipy", "pyyaml"]
 
 [project.optional-dependencies]
-viz = [
-    "pyridescence",
-    "inlier @ git+https://github.com/LTU-RAI/InLiER.git@515759c00fe1e2f6d4d4a005e8c3a6b3f71d17ac",
-]
+viz = ["pyridescence"]
 
 [tool.scikit-build]
 minimum-version = "0.10"
