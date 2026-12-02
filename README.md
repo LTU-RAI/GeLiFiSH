@@ -1,6 +1,14 @@
 # GeLiFiSH 🪼 – **Ge**ometric **Li**DAR **Fi**ltering with **S**equential **H**ypothesis testing
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/gelifish_dark.gif">
+    <img src="assets/gelifish_light.gif" alt="GeLiFiSH" width="412">
+  </picture>
+</p>
+
 ## Recursive LiDAR Keypoint Estimation with Ground and Moving Object Segmentation
- 
+
 Pose-free **ground** segmentation, **moving-point** labels and persistent
 **keypoints** for heterogeneous LiDARs.
 
