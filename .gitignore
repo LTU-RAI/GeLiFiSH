@@ -1,1 +1,12 @@
 tests/
+__pycache__/
+*.pyc
+*.egg-info/
+.venv/
+build/
+.pytest_cache/
+*.so
+*.npz
+*.npy
+imgui.ini
+.vscode/
