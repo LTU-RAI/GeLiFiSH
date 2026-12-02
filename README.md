@@ -1,0 +1,165 @@
+# GeLiFiSH 🪼 – **Ge**ometric **Li**DAR **Fi**ltering with **S**equential **H**ypothesis testing
+## Recursive LiDAR Keypoint Estimation with Ground and Moving Object Segmentation
+ 
+Pose-free **ground** segmentation, **moving-point** labels and persistent
+**keypoints** for heterogeneous LiDARs.
+
+```
+raw scan ─► preprocess ─► ground (GS) ─► mos (MOS) ─► keypoints (KP)
+            crop +        plane +        free-space    rolling map, 
+            voxelize      patches        cues, growth  tracks, log-odds test
+```
+
+- **preprocess** (`gelifish.preprocess`): crop (3-80 m horizontally, the car
+  carrying the sensor and the returns too sparse to use), then one centroid per
+  voxel size. Every block reads this one scan; per-point outputs are per point of it.
+- **ground** (`gelifish.ground`, GS): each scan alone in its sensor frame, no map and
+  no pose. A local plane near the sensor (prior: the previous scan's), ground
+  patches grown from it on 1 m columns, and a point is ground within `delta` of its
+  patch (else the plane) unless it is the foot of a wall. Needs only a roughly level
+  sensor. Its plane, carried into the local frame by the scan's pose, is the ground
+  reference of the two blocks below.
+- **mos** (`gelifish.mos`, MOS): a point is a seed when enough of the last 30 scans (a
+  ring of range images) saw past it, counting only the views it could have been seen
+  in, or when its voxel, in a memory of free space kept per 0.25 m voxel around the
+  sensor, was seen free. Seeds grow into whole objects over 8-connected BEV
+  components of the scan's own points. Labels are **online** and **delayed** (a scan
+  labelled `delay` scans late, voted by the scans after it too). No training, one
+  setting for all sensors.
+- **keypoints** (`gelifish.keypoints`, KP): InLiER's detector (height slices, BEV
+  `max_z - min_z`, local maxima) over a rolling local map, estimating the keypoints
+  themselves: hypothesized persistent tracks with novelty-gated evidence (hits and seen-through
+  misses, a log-odds test), a position covariance (`Sigma_pos`, the standard error of the mean of the
+  detections), the spread of the points behind the latest detection (`Sigma_support`) and a surface covariance
+  (`Sigma_shape`). Points MOS calls moving stay out of the map (`keypoints.clean`), and
+  a track the scan saw *past* is missed (`see_through`, reading MOS's ring).
+
+## Install
+
+Python (the core is built with it):
+
+```
+python -m venv .venv && . .venv/bin/activate
+pip install scikit-build-core pybind11 cmake ninja
+pip install --no-build-isolation -e "./python[viz]"      # viz: the live viewer, optional
+```
+
+The core needs numpy, scipy, pyyaml and Eigen headers. OpenMP is used if found: the ring's votes,
+the voxel memory and the keypoint shapes split over `OMP_NUM_THREADS`, and the results do not
+depend on it. The `viz` extra adds pyridescence and base InLiER (only `gelifish/viz.py` imports
+it, and it needs a display). `--no-build-isolation` matters: with isolation the build tree records
+a throwaway `/tmp/pip-build-env` cmake, and the editable rebuild fails on every later import.
+Editing `cpp/` or `python/pybind/` rebuilds on import.
+
+C++ (header-only, CMake target `gelifish::gelifish`):
+
+```cmake
+add_subdirectory(third_party/GeLiFiSH/cpp/gelifish)      # a git submodule, or
+find_package(gelifish REQUIRED)                          # after cmake --install of cpp/gelifish
+target_link_libraries(my_target PRIVATE gelifish::gelifish)
+```
+
+As a submodule of another Python package: `pip install --no-build-isolation ./third_party/GeLiFiSH/python`,
+or `gelifish @ git+<url>#subdirectory=python` in its dependencies.
+
+## Use
+
+```python
+import gelifish as gf
+from gelifish import config
+
+est = gf.Gelifish(config.load())          # config/gelifish.yaml
+for points, T_ws, stamp in stream:        # sensor-frame (N, 3+), 4x4 sensor -> world
+    report = est.update(gf.Scan(points=points, T_ws=T_ws, stamp=stamp))
+    ground = est.ground_labels()          # GS, per point of est.scan
+    moving = est.moving_labels()          # MOS online, same points
+kp = est.keypoints_world()                # persistent: p, Sigma_pos, Sigma_support, Sigma_shape, logodds, ...
+```
+
+`est.scan` is the preprocessed scan the labels are per point of
+(`gf.voxelize(...)[1]` maps a cropped raw scan to its rows, to score against raw
+labels). For delayed labels set `mos.delay` (e.g. `--set mos.delay=10`) and call
+`est.moving_labels_delayed()` (None until that scan exists). The world frame must be
+gravity-aligned (z up); poses are an input, not an estimate.
+
+Each block runs on its own:
+
+```python
+gs = gf.GroundSegmenter()                 # pose-free
+for points in scans:
+    ground = gs(points)                   # per point of gs.preprocess(points)
+```
+
+`gf.MovingSegmenter` takes the aligned-local scan, the sensor position and GS's
+`LocalPlane`; `gf.KeypointEstimator` the same plus the ring (`ms.ring`) for
+`see_through`. `python/gelifish/pipeline.py` is the one place they meet.
+
+## Config
+
+`config/gelifish.yaml`: one section per block (`preprocess`, `ground`, `mos`,
+`keypoints`), each key a field of that block's config dataclass, every value the
+default. Unknown keys fail at load. From the command line,
+`--set SECTION.KEY=VALUE` (repeatable, value as YAML), via
+`config.add_args` / `config.from_args`. Fields that cross lanes have one owner:
+`ground.band` (the height under which a point is ground for MOS and the seen-through
+test), `preprocess.min_range` / `max_range` / `voxel`, `ground.shear` (whether
+downstream heights follow the plane's gradient).
+
+The detector fields `keypoints.{N_h, z_min, z_max, cell_size, xy_max, window}` and
+`ground.{ransac_iters, low_band, ransac_min_inliers}` are base InLiER's at base's
+defaults; anything that builds InLiER descriptors from these keypoints must keep them
+equal to its InLiER config. Lengths tied to a lattice are in its units:
+`keypoints.gate_cells` in cells, `keypoints.shape_radius` in buffer voxels (a ball over
+the buffer; 3 x 0.5 m is base InLiER's 1.5 m).
+
+## Data
+
+The pipeline takes, per scan, the points in the sensor frame, the pose `T_ws` (sensor -> a
+gravity-aligned world, z up) and a stamp. These can come from any source. A ROS 2 node is planned for
+streams. Offline, `gelifish.io.Sequence(<folder>)` reads the datasets as they are distributed, with no
+conversion:
+
+| dataset | folder | read from it |
+|---|---|---|
+| SemanticKITTI | `<root>/sequences/<seq>` | `velodyne/NNNNNN.bin` (float32 x y z i), `labels/NNNNNN.label` (uint32, semantic id in the low 16 bits; optional), `poses.txt` (3x4 per scan, camera frame), `calib.txt` (`Tr`, velodyne -> camera), `times.txt` (optional) |
+| HeLiMOS | one sensor folder (`Ouster`, `Aeva`, `Avia`, `Velodyne`) | the same layout with an identity `Tr`. Only some scans have labels, in chunks, and `{train,val,test}.txt` beside the sensor folders lists them |
+| HeLiPR | `<root>/<Seq>/Deskewed_LiDAR/<Sensor>` | `<t_ns>.bin` (float32 x y z i); poses from `<root>/<Seq>/LiDAR_GT/<Sensor>_gt.txt` (`t_ns x y z qx qy qz qw`, local frame), nearest in time |
+| HeLiPR raw | `<root>/<Seq>/LiDAR/<Sensor>` | the sensors' own records (`gelifish.io.HELIPR_RAW`), same poses |
+
+KITTI poses go through `inv(Tr) P Tr` into the LiDAR frame. HeLiPR rotations have their pitch negated
+(`read_helipr_gt`: the files' pitch runs opposite to their own scans). A HeLiPR session without a GT file
+gets identity poses (`Sequence.has_gt` is False). Returns nearer than 0.5 m (no-returns) are dropped.
+
+## View
+
+```
+python -m gelifish.viz --seq <HeLiMOS>/Deskewed_LiDAR/Ouster --frames 3990-4500 [--set mos.grow=false]
+```
+
+Any SemanticKITTI-layout sequence, or a raw HeLiPR `<Seq>/Deskewed_LiDAR/<Sensor>` (scans in place,
+poses from `LiDAR_GT/<Sensor>_gt.txt`, the local frame) (`gelifish.io.Sequence`). The scan is coloured by
+the GS / MOS labels (toggles in the panel), tracks by shape class and state, with ellipsoids of the
+support (`Sigma_support`, the spread of the points behind the latest detection). The panel also has point
+sizes (keypoints, scan, buffer) and colour modes (keypoints: shape / height / evidence / flat; scan and
+buffer: grey / viridis / turbo / flat). Its settings are saved on exit to
+`~/.config/gelifish/viz.json` (`$XDG_CONFIG_HOME`) and restored on the next run; `--sigma` overrides the
+saved one.
+
+## Layout
+
+| path | what |
+|---|---|
+| `config/gelifish.yaml` | the defaults, one section per lane |
+| `cpp/gelifish/include/gelifish/common/` | voxel packing, lattice, range-image bin (shared) |
+| `cpp/gelifish/include/gelifish/ground/` | GS segmenter, RANSAC seed plane |
+| `cpp/gelifish/include/gelifish/mos/` | range-image ring, voxel memory, region growing |
+| `cpp/gelifish/include/gelifish/keypoints/` | map, detector, tracks |
+| `python/pybind/` | one pybind11 module (`gelifish._core`), a binding file per lane |
+| `python/gelifish/preprocess.py` | `PreprocessConfig`, crop + voxelization |
+| `python/gelifish/ground.py` | `GroundConfig`, `GroundSegmenter`, `LocalPlane` |
+| `python/gelifish/mos.py` | `MosConfig`, `MovingSegmenter`, `grow_moving` |
+| `python/gelifish/keypoints.py` | `KeypointConfig`, `KeypointEstimator`, `Keypoints`, `KeypointState` |
+| `python/gelifish/pipeline.py` | `Config`, `Scan`, `Report`, `Gelifish`: frames, the chain, outputs |
+| `python/gelifish/config.py` | yaml <-> `Config`, `--config` / `--set` |
+| `python/gelifish/io.py` | SemanticKITTI-layout and HeLiPR reader |
+| `python/gelifish/viz.py` | live viewer |

@@ -1,0 +1,31 @@
+[build-system]
+requires = ["scikit-build-core>=0.10", "pybind11>=2.12"]
+build-backend = "scikit_build_core.build"
+
+[project]
+name = "gelifish"
+version = "0.1.0"
+description = "GeLiFiSH: pose-free ground, moving-point labels and persistent keypoints for LiDAR"
+requires-python = ">=3.10"
+authors = [{ name = "Nikolaos Stathoulopoulos", email = "niksta@ltu.se" }]
+license = { text = "MIT" }
+dependencies = ["numpy>=1.23", "scipy", "pyyaml"]
+
+[project.optional-dependencies]
+viz = [
+    "pyridescence",
+    "inlier @ git+https://github.com/LTU-RAI/InLiER.git@515759c00fe1e2f6d4d4a005e8c3a6b3f71d17ac",
+]
+
+[tool.scikit-build]
+minimum-version = "0.10"
+cmake.version = ">=3.21"
+wheel.packages = ["gelifish"]
+build-dir = "build/{wheel_tag}"
+# Safe only with `pip install --no-build-isolation -e .`: an isolated build records a throwaway
+# /tmp cmake that later imports would try to re-run.
+editable.rebuild = true
+editable.verbose = false
+
+[tool.scikit-build.cmake.define]
+CMAKE_BUILD_TYPE = "Release"
