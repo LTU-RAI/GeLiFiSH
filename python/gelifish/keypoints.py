@@ -48,6 +48,7 @@ from typing import Optional
 import numpy as np
 
 from gelifish import _core
+from gelifish._core import KeypointConfig
 from gelifish.ground import LocalPlane
 
 __all__ = ["KeypointConfig", "KeypointState", "KeypointReport", "Keypoints", "KeypointEstimator"]
@@ -58,121 +59,6 @@ class KeypointState(IntEnum):
 
     CANDIDATE = 0
     PERSISTENT = 1
-
-
-@dataclass
-class KeypointConfig:
-    """The keypoint lane's parameters; the defaults are the tuned method.  ``window``, ``N_h``,
-    ``z_min`` / ``z_max``, ``cell_size`` and ``xy_max`` are base InLiER's detector at base's
-    defaults: anything that builds InLiER descriptors from these keypoints keeps them equal.  Lengths
-    tied to a lattice are in its units: ``gate_cells`` in cells, ``shape_radius`` in buffer voxels."""
-
-    enabled: bool = True               # off: the pipeline runs ground and moving objects only
-
-    # ---- Detector --------------------------------------------------------------
-    N_h: int = 10                      # height slices
-    z_min: float = 0.0                 # m above the local ground
-    z_max: float = 20.0
-    cell_size: float = 1.0             # m per BEV cell
-    xy_max: float = 100.0              # ROI half-extent around the sensor
-    # Local-maxima NMS window (odd).  Survivors within a slice are at least window // 2 + 1 cells apart.
-    window: int = 3
-    # Per-slice detection cap, 0 = none.  Base's 256 cut ~23 % of persistent keypoints on KAIST05 Ouster.
-    max_kp_per_slice: int = 0
-
-    # ---- Map -------------------------------------------------------------------
-    # One point per ``buffer_voxel`` however many times the platform drives past; it is the unit both
-    # sides of the novelty ratio are counted in.  Below ``cell_size`` (a cell must resolve vertical
-    # extent within its slice).
-    buffer_voxel: Optional[float] = None   # None: half the cell, v_b = cell_size / 2 (0.5; base InLiER's cell is ~2 x its voxel)
-    # How a voxel's point is maintained when a later scan re-observes it: "centroid", the running
-    # weighted mean of every observation (corrects a representative captured from far away, but the
-    # point moves as it refines), or "first", the first occurrence (stationary, but noisy from far).
-    buffer_update: str = "centroid"
-    # Weight of one scan's contribution to the running mean ("centroid" only): "range", count /
-    # max(r, 1 m)^2 (inverse variance for a lateral error growing with range: a close pass overrides
-    # a far first sighting), or "count", the number of input voxels merged.
-    buffer_weight: str = "range"
-    # Points the moving-object lane labels moving (the online labels of the scan being merged) are
-    # neither inserted nor counted in the novelty coverage, so a mover's cells get no evidence and
-    # leave no trail.  Read by the pipeline; needs the moving-object lane.
-    clean: bool = True
-
-    # ---- Surface shape ---------------------------------------------------------
-    # Each keypoint carries the covariance of the buffer points (one per buffer voxel) within a ball of
-    # shape_radius buffer voxels: the local surface scatter, distinct from Sigma_pos (it does not shrink
-    # with evidence).  Its eigenstructure is the linear / planar / scattered geometry a descriptor is
-    # built from.
-    shape_radius: float = 3.0          # x buffer_voxel: 1.5 m, base InLiER's, at the defaults
-    shape_min_points: int = 4          # below this the shape is not trusted (a pole holds ~5)
-
-    # ---- Novelty, association --------------------------------------------------
-    # A detection is evidence only if the newest scan resampled at least this fraction of the cell's
-    # occupied voxels.  Deliberately a ratio: an absolute count is implicitly a threshold on sensor
-    # density.  Re-derive it if ``cell_size`` or ``buffer_voxel`` change (it scales as their ratio^2).
-    novel_frac: float = 0.3
-    gate_cells: float = 0.75           # association gate, x cell_size; at most 1
-    # A track is eligible to be matched (or missed) only if observed within this many scans: a track
-    # that left the ROI and returns after a loop is frozen and its re-observation spawns a new one,
-    # never merged on drifted odometry.
-    assoc_recency: int = 50            # scans
-
-    # ---- Persistence test ------------------------------------------------------
-    # On evidence alone: persistent when the log-odds exceed tau and the track has m_min_novel hits.
-    l_hit: float = 0.85                # log-odds per novel detection
-    l_miss: float = -0.3               # per seen-through miss (resampled-but-unmatched is a flicker, not a miss)
-    l_clamp: float = 8.0               # saturation; also the demotion hysteresis
-    tau_logodds: float = 2.0           # accept (persistent) above +tau, drop candidates below -tau
-    m_min_novel: int = 4               # novel detections required before a track can be persistent
-
-    # ---- Seen-through miss -----------------------------------------------------
-    # A cell something moved out of gets no returns, so the resample rule never misses its track
-    # and a mover leaves a trail that turns persistent.  On, an unmatched track (or one matched only off
-    # buffer points the scan did not resample) is also missed when the scan saw *past* it: no
-    # non-ground return within the cell's angular footprint nearer than the track plus the margin,
-    # and one beyond.  Reads the moving-object lane's ring.
-    see_through: bool = True
-    see_through_margin: float = 1.0    # m
-
-    def voxel(self) -> float:
-        """The buffer's voxel v_b: ``buffer_voxel``, or half the cell unless set."""
-        return self.buffer_voxel if self.buffer_voxel is not None else 0.5 * self.cell_size
-
-    def validate(self) -> None:
-        """Raise ``ValueError`` on parameter combinations that cannot work."""
-        if self.window % 2 == 0:
-            raise ValueError("keypoints.window must be odd")
-        if self.buffer_update not in ("centroid", "first"):
-            raise ValueError(f"keypoints.buffer_update must be 'centroid' or 'first', "
-                             f"got {self.buffer_update!r}")
-        if self.buffer_weight not in ("range", "count"):
-            raise ValueError(f"keypoints.buffer_weight must be 'range' or 'count', "
-                             f"got {self.buffer_weight!r}")
-        if self.m_min_novel < 1:
-            raise ValueError("m_min_novel must be >= 1")
-        if self.see_through_margin < 0.0:
-            raise ValueError("see_through_margin must be >= 0")
-        if self.max_kp_per_slice < 0:
-            raise ValueError("max_kp_per_slice must be >= 0 (0 = no cap)")
-        if self.N_h < 1:
-            raise ValueError("N_h must be >= 1")
-        if self.z_max <= self.z_min:
-            raise ValueError("keypoints.z_max must exceed keypoints.z_min")
-        if self.cell_size <= 0.0:
-            raise ValueError("keypoints.cell_size must be positive")
-        if not 0.0 < self.gate_cells <= 1.0:
-            # Detections within a slice are at least a cell apart (the NMS window), so a gate wider
-            # than a cell can steal a neighbouring track.
-            raise ValueError("gate_cells must be in (0, 1]")
-        if self.assoc_recency < 1:
-            raise ValueError("assoc_recency must be >= 1")
-        if self.shape_radius <= 0.0:
-            raise ValueError("shape_radius must be positive")
-        if self.xy_max <= self.cell_size:
-            raise ValueError("xy_max must exceed cell_size")
-        if self.voxel() >= self.cell_size:
-            # At or above a cell the extremal statistic collapses.
-            raise ValueError("buffer_voxel must be smaller than cell_size")
 
 
 @dataclass
@@ -230,21 +116,8 @@ class KeypointEstimator:
 
     def __init__(self, cfg: Optional[KeypointConfig] = None, ring=None) -> None:
         self.cfg = cfg if cfg is not None else KeypointConfig()
-        cfg = self.cfg
-        cfg.validate()
-        cc = _core.KeypointConfig()
-        for f in ("xy_max", "z_min", "z_max", "N_h", "cell_size", "window",
-                  "max_kp_per_slice", "novel_frac", "l_hit", "l_miss", "l_clamp",
-                  "tau_logodds", "m_min_novel", "see_through", "see_through_margin",
-                  "assoc_recency", "shape_min_points"):
-            setattr(cc, f, getattr(cfg, f))
-        cc.gate_radius = cfg.gate_cells * cfg.cell_size            # the core takes metres
-        cc.buffer_voxel = cfg.voxel()
-        cc.shape_radius = cfg.shape_radius * cfg.voxel()
-        cc.centroid = cfg.buffer_update == "centroid"
-        cc.range_weight = cfg.buffer_weight == "range"
-        self._est = _core.Estimator(cc)
-        if cfg.see_through:
+        self._est = _core.Estimator(self.cfg)      # validates; the core converts cells and voxels to metres
+        if self.cfg.see_through:
             if ring is None:
                 raise ValueError("keypoints.see_through needs the moving-object lane's ring")
             self._est.attach_ring(ring)

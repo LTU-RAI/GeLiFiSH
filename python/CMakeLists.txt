@@ -11,7 +11,7 @@ find_package(pybind11 CONFIG REQUIRED)
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../cpp/gelifish ${CMAKE_CURRENT_BINARY_DIR}/gelifish_core)
 
 # One extension, a binding file per lane.  -ffp-contract=off comes with gelifish::gelifish.
-pybind11_add_module(_core pybind/module.cpp pybind/bind_ground.cpp pybind/bind_mos.cpp
+pybind11_add_module(_core pybind/module.cpp pybind/bind_config.cpp pybind/bind_ground.cpp pybind/bind_mos.cpp
                     pybind/bind_keypoints.cpp)
 target_link_libraries(_core PRIVATE gelifish::gelifish)
 target_compile_options(_core PRIVATE -O3 -Wall -Wextra)

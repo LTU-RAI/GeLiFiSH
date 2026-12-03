@@ -29,12 +29,13 @@
 #include <vector>
 
 #include "gelifish/common/lattice.hpp"
+#include "gelifish/config.hpp"
 #include "gelifish/ground/plane.hpp"
 #include "gelifish/common/voxel.hpp"
 
 namespace gelifish {
 
-struct GroundConfig {
+struct GroundParams {
   double voxel = 0.5;                // m, coarse voxels (plane, candidates, stack test)
   double cell_size = 1.0;            // m, patch columns
   double z_min = 0.0, z_max = 20.0;  // m, region of interest, over the plane (2 m margin)
@@ -56,9 +57,37 @@ struct GroundConfig {
   int wall_need = 2;                 // occupied ones that make it a wall foot (the input is one centroid per 10 cm)
 };
 
+// The kernel's parameters from the user config (validated): the patch switch, the seed band, the crop.
+inline GroundParams ground_params(const GroundConfig& g, const PreprocessConfig& p) {
+  g.validate();
+  p.validate();
+  GroundParams k;
+  k.voxel = g.voxel;
+  k.cell_size = g.cell_size;
+  k.z_min = g.z_min;
+  k.z_max = g.z_max;
+  k.radius = g.radius;
+  k.percentile = g.percentile;
+  k.low_band = g.low_band;
+  k.min_points = g.min_points;
+  k.ransac_iters = g.ransac_iters;
+  k.ransac_min_inliers = g.ransac_min_inliers;
+  k.patches = g.cells;
+  k.step = g.step;
+  k.upright = g.upright;
+  k.flat = g.flat;
+  k.max_range = p.max_range;
+  k.seed_band = g.band;
+  k.wall_cell = g.wall_cell;
+  k.wall_layers = g.wall_layers;
+  k.wall_need = g.wall_need;
+  return k;
+}
+
 class GroundSegmenter {
  public:
-  explicit GroundSegmenter(const GroundConfig& cfg) : cfg_(cfg) {}
+  explicit GroundSegmenter(const GroundParams& cfg) : cfg_(cfg) {}
+  explicit GroundSegmenter(const GroundConfig& g, const PreprocessConfig& p = {}) : cfg_(ground_params(g, p)) {}
 
   // One scan, (n, 3) row-major in its sensor frame.
   void update(const double* P, std::size_t n) {
@@ -477,7 +506,7 @@ class GroundSegmenter {
     }
   }
 
-  GroundConfig cfg_;
+  GroundParams cfg_;
   bool seeded_ = false;
   double gz_ = 0.0, gx_ = 0.0, gy_ = 0.0;   // the plane: height under the sensor, gradient
   std::vector<double> vox_;                 // the last scan's coarse voxels

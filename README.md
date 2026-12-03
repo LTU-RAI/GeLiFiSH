@@ -106,7 +106,8 @@ for points in scans:
 ## Config
 
 `config/gelifish.yaml`: one section per block (`preprocess`, `ground`, `mos`,
-`keypoints`), each key a field of that block's config dataclass, every value the
+`keypoints`), each key a field of that block's config struct
+(`cpp/gelifish/include/gelifish/config.hpp`, bound as `gelifish.<Block>Config`), every value the
 default. Unknown keys fail at load. From the command line,
 `--set SECTION.KEY=VALUE` (repeatable, value as YAML), via
 `config.add_args` / `config.from_args`. Fields that cross lanes have one owner:
@@ -164,16 +165,17 @@ registration on HeLiPR, and the runtime per scan. How to run them: [eval/README.
 | path | what |
 |---|---|
 | `config/gelifish.yaml` | the defaults, one section per lane |
+| `cpp/gelifish/include/gelifish/config.hpp` | every lane's config struct: fields, defaults, validation |
 | `cpp/gelifish/include/gelifish/common/` | voxel packing, lattice, range-image bin (shared) |
 | `cpp/gelifish/include/gelifish/ground/` | GS segmenter, RANSAC seed plane |
 | `cpp/gelifish/include/gelifish/mos/` | range-image ring, voxel memory, region growing |
 | `cpp/gelifish/include/gelifish/keypoints/` | map, detector, tracks |
-| `python/pybind/` | one pybind11 module (`gelifish._core`), a binding file per lane |
-| `python/gelifish/preprocess.py` | `PreprocessConfig`, crop + voxelization |
-| `python/gelifish/ground.py` | `GroundConfig`, `GroundSegmenter`, `LocalPlane` |
-| `python/gelifish/mos.py` | `MosConfig`, `MovingSegmenter`, `grow_moving` |
-| `python/gelifish/keypoints.py` | `KeypointConfig`, `KeypointEstimator`, `Keypoints`, `KeypointState` |
-| `python/gelifish/pipeline.py` | `Config`, `Scan`, `Report`, `Gelifish`: frames, the chain, outputs |
+| `python/pybind/` | one pybind11 module (`gelifish._core`): the config structs, then a binding file per lane |
+| `python/gelifish/preprocess.py` | crop + voxelization |
+| `python/gelifish/ground.py` | `GroundSegmenter`, `LocalPlane` |
+| `python/gelifish/mos.py` | `MovingSegmenter`, `grow_moving` |
+| `python/gelifish/keypoints.py` | `KeypointEstimator`, `Keypoints`, `KeypointState` |
+| `python/gelifish/pipeline.py` | `Scan`, `Report`, `Gelifish`: frames, the chain, outputs |
 | `python/gelifish/config.py` | yaml <-> `Config`, `--config` / `--set` |
 | `python/gelifish/io.py` | SemanticKITTI-layout and HeLiPR reader |
 | `python/gelifish/viz.py` | live viewer |

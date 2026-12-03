@@ -8,30 +8,8 @@
 namespace gelifish {
 
 void bind_ground(py::module_& m) {
-  py::class_<GroundConfig>(m, "GroundConfig")
-      .def(py::init<>())
-      .def_readwrite("voxel", &GroundConfig::voxel)
-      .def_readwrite("cell_size", &GroundConfig::cell_size)
-      .def_readwrite("z_min", &GroundConfig::z_min)
-      .def_readwrite("z_max", &GroundConfig::z_max)
-      .def_readwrite("radius", &GroundConfig::radius)
-      .def_readwrite("percentile", &GroundConfig::percentile)
-      .def_readwrite("low_band", &GroundConfig::low_band)
-      .def_readwrite("min_points", &GroundConfig::min_points)
-      .def_readwrite("ransac_iters", &GroundConfig::ransac_iters)
-      .def_readwrite("ransac_min_inliers", &GroundConfig::ransac_min_inliers)
-      .def_readwrite("patches", &GroundConfig::patches)
-      .def_readwrite("step", &GroundConfig::step)
-      .def_readwrite("upright", &GroundConfig::upright)
-      .def_readwrite("flat", &GroundConfig::flat)
-      .def_readwrite("max_range", &GroundConfig::max_range)
-      .def_readwrite("seed_band", &GroundConfig::seed_band)
-      .def_readwrite("wall_cell", &GroundConfig::wall_cell)
-      .def_readwrite("wall_layers", &GroundConfig::wall_layers)
-      .def_readwrite("wall_need", &GroundConfig::wall_need);
-
   py::class_<GroundSegmenter>(m, "GroundSegmenter")
-      .def(py::init<const GroundConfig&>(), py::arg("cfg"))
+      .def(py::init<const GroundConfig&, const PreprocessConfig&>(), py::arg("cfg"), py::arg("pre") = PreprocessConfig{})
       .def("update",
            [](GroundSegmenter& g, const Points& P) {
              std::size_t n = 0;

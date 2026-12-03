@@ -15,31 +15,13 @@ are scored against raw ground truth.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import Tuple
 
 import numpy as np
 
+from gelifish._core import PreprocessConfig
+
 __all__ = ["PreprocessConfig", "keep", "crop", "voxelize", "preprocess"]
-
-
-@dataclass
-class PreprocessConfig:
-    """The input every lane reads.  ``min_range`` takes out the car carrying the sensor (the
-    benchmarks label nothing there), ``max_range`` the returns too sparse to use (GS's range, as
-    Patchwork++).  ``voxel`` is the centroid grid: one density-normalized scan for all lanes."""
-
-    min_range: float = 3.0             # m, horizontal
-    max_range: float = 80.0            # m, horizontal
-    voxel: float = 0.1                 # m
-
-    def validate(self) -> None:
-        if self.min_range < 0.0:
-            raise ValueError("min_range must be >= 0")
-        if self.max_range <= self.min_range:
-            raise ValueError("max_range must exceed min_range")
-        if self.voxel <= 0.0:
-            raise ValueError("voxel must be positive")
 
 
 def keep(points: np.ndarray, min_range: float, max_range: float) -> np.ndarray:

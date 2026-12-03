@@ -24,6 +24,7 @@ inline const double* points_ptr(const Points& xyz, std::size_t& n) {
   return static_cast<const double*>(info.ptr);
 }
 
+void bind_config(py::module_& m);
 void bind_ground(py::module_& m);
 void bind_mos(py::module_& m);
 void bind_keypoints(py::module_& m);

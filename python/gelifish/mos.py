@@ -25,94 +25,18 @@ keeping the newest scan only.
 from __future__ import annotations
 
 from collections import deque
-from dataclasses import dataclass
 from typing import Optional, Tuple
 
 import numpy as np
 
 from gelifish import _core
+from gelifish._core import MosConfig
 from gelifish.ground import GroundConfig, LocalPlane
 from gelifish.preprocess import PreprocessConfig
 
 __all__ = ["MosConfig", "MovingSegmenter", "grow_moving"]
 
 _VOXEL_RESET = 60.0     # s a voxel may go unobserved before its memory starts over
-
-
-@dataclass
-class MosConfig:
-    """MOS's parameters; the defaults are the tuned method (HeLiMOS val, KITTI 01 04 07 05[0-999])."""
-
-    enabled: bool = True               # off: no labels; the ring keeps the newest scan if asked for
-    res: float = 0.3                   # degrees per range-image bin
-    history: int = 30                  # past scans kept
-    margin: Optional[float] = None     # m beyond which a return counts as past the point; None: GS's voxel v_g (0.5)
-    votes: int = 2
-    # Coverage differs per sensor (a mover's spot has a return in ~29 of 30 past Ouster images, ~7
-    # for the tilted VLP-16), so the fraction, not a count, carries it.  Denominator: "reach" counts
-    # the views the point could have been seen in, "seen" every view with a return in its bin.
-    vote_frac: float = 0.55
-    vote_den: str = "reach"
-    fill: float = 4.0                  # deg of elevation bridged between two returns (VLP-16's 2 deg rings)
-    # Delayed labels: a scan is labelled ``delay`` scans late, voted by those scans too.  0 = off
-    # (the ring grows by ``delay`` images and every scan's points are kept, so evaluations ask).
-    delay: int = 0
-
-    # Growth, on the scan's own points (never the map: a map component merges movers with walls and
-    # their own trails).
-    grow: bool = True
-    grow_frac: float = 0.3             # 0.3-0.8
-    grow_zmax: float = 2.5             # m over the plane
-    grow_floor: float = -0.1           # m; grown points below are the road under the object
-    # Two ceilings on what growth may label: ``grow_top`` stops labels this far over the plane (0 = off),
-    # ``grow_ground`` keeps grown points GS calls ground at this height [m] static (0 = off).
-    grow_top: float = 2.5
-    grow_ground: float = 0.1
-    # A component also needs this many seeds (0 = off): the false components are mostly one to four
-    # body points with one seed, which the fraction cannot reject.
-    grow_min_seeds: int = 5
-
-    # Voxel memory, the second source of seeds (needs ``enabled``).
-    voxel: bool = True
-    voxel_size: Optional[float] = None  # m: the memory's voxel and the growth's BEV cell; None: GS's voxel v_g / 2 (0.25)
-    voxel_range: float = 50.0          # m, disk around the sensor
-    voxel_tol: float = 0.15            # m of room sideways / in height
-    voxel_decay: float = 0.97          # per observation of a voxel
-
-    def validate(self, band: float) -> None:
-        """``band`` is the ground band (:attr:`GroundConfig.band`) the heights are cut at."""
-        if self.res <= 0.0:
-            raise ValueError("mos.res must be positive")
-        if self.margin is not None and self.margin < 0.0:
-            raise ValueError("mos.margin must be >= 0")
-        if not 0.0 <= self.vote_frac <= 1.0:
-            raise ValueError("need 0 <= mos.vote_frac <= 1")
-        if self.vote_den not in ("seen", "reach"):
-            raise ValueError("mos.vote_den must be 'seen' or 'reach'")
-        if self.delay < 0:
-            raise ValueError("mos.delay must be >= 0 (0 = off)")
-        if self.fill < 0.0:
-            raise ValueError("mos.fill must be >= 0 (0 = off)")
-        if not 1 <= self.votes <= self.history:
-            raise ValueError("need 1 <= mos.votes <= mos.history")
-        if not 0.0 < self.grow_frac <= 1.0:
-            raise ValueError("need 0 < mos.grow_frac <= 1")
-        if self.grow_zmax <= band:
-            raise ValueError("mos.grow_zmax must lie above the ground band")
-        if self.grow_floor >= band:
-            raise ValueError("mos.grow_floor must lie below the ground band")
-        if self.grow_ground < 0.0:
-            raise ValueError("mos.grow_ground must be >= 0 (0 = off)")
-        if self.grow_min_seeds < 0:
-            raise ValueError("mos.grow_min_seeds must be >= 0 (0 = off)")
-        if (self.voxel_size is not None and self.voxel_size <= 0.0) or self.voxel_range <= 0.0:
-            raise ValueError("mos.voxel_size and mos.voxel_range must be positive")
-        if self.voxel_tol < 0.0:
-            raise ValueError("mos.voxel_tol must be >= 0")
-        if not 0.0 < self.voxel_decay < 1.0:
-            raise ValueError("need 0 < mos.voxel_decay < 1")
-        if self.grow_top != 0.0 and self.grow_top <= band:
-            raise ValueError("mos.grow_top must lie above the ground band (0 = off)")
 
 
 def grow_moving(xy: np.ndarray, h: np.ndarray, seed: np.ndarray, band: float,

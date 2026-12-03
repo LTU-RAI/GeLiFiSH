@@ -235,31 +235,6 @@ void bind_keypoints(py::module_& m) {
         py::arg("cell_size"), py::arg("ix0"), py::arg("iy0"), py::arg("W"), py::arg("H"),
         "Per-(slice, cell) statistics: (keys, count, zmin, zmax, sx, sy, sz, spread).");
 
-  py::class_<KeypointConfig>(m, "KeypointConfig")
-      .def(py::init<>())
-      .def_readwrite("buffer_voxel", &KeypointConfig::buffer_voxel)
-      .def_readwrite("centroid", &KeypointConfig::centroid)
-      .def_readwrite("range_weight", &KeypointConfig::range_weight)
-      .def_readwrite("xy_max", &KeypointConfig::xy_max)
-      .def_readwrite("z_min", &KeypointConfig::z_min)
-      .def_readwrite("z_max", &KeypointConfig::z_max)
-      .def_readwrite("N_h", &KeypointConfig::N_h)
-      .def_readwrite("cell_size", &KeypointConfig::cell_size)
-      .def_readwrite("window", &KeypointConfig::window)
-      .def_readwrite("max_kp_per_slice", &KeypointConfig::max_kp_per_slice)
-      .def_readwrite("gate_radius", &KeypointConfig::gate_radius)
-      .def_readwrite("novel_frac", &KeypointConfig::novel_frac)
-      .def_readwrite("l_hit", &KeypointConfig::l_hit)
-      .def_readwrite("l_miss", &KeypointConfig::l_miss)
-      .def_readwrite("l_clamp", &KeypointConfig::l_clamp)
-      .def_readwrite("tau_logodds", &KeypointConfig::tau_logodds)
-      .def_readwrite("m_min_novel", &KeypointConfig::m_min_novel)
-      .def_readwrite("see_through", &KeypointConfig::see_through)
-      .def_readwrite("see_through_margin", &KeypointConfig::see_through_margin)
-      .def_readwrite("assoc_recency", &KeypointConfig::assoc_recency)
-      .def_readwrite("shape_radius", &KeypointConfig::shape_radius)
-      .def_readwrite("shape_min_points", &KeypointConfig::shape_min_points);
-
   py::class_<Estimator>(m, "Estimator")
       .def(py::init<const KeypointConfig&>(), py::arg("config"))
       .def("set_ground", &Estimator::set_ground, py::arg("gz"), py::arg("gx"), py::arg("gy"))

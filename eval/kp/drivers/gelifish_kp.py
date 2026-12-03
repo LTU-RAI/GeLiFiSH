@@ -15,7 +15,6 @@ each window's updates and readout (reading and preprocessing the scans excluded,
 import json
 import sys
 import time
-from dataclasses import asdict
 from pathlib import Path
 
 import numpy as np
@@ -60,7 +59,7 @@ def main(job):
     out.mkdir(parents=True, exist_ok=True)
     sets = job.get("opts", {}).get("set") or {}
     cfg = config.load(overrides={**{f"preprocess.{k}": v for k, v in d["preprocess"].items()}, **sets})
-    (out / "config.json").write_text(json.dumps({"config": asdict(cfg), "gelifish": gelifish.__version__,
+    (out / "config.json").write_text(json.dumps({"config": cfg.to_dict(), "gelifish": gelifish.__version__,
                                                  "path": gelifish.__file__}, indent=1))
     for w in job["windows"]:
         seq, sensor, k = w.rsplit("_", 2)

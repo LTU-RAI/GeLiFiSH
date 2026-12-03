@@ -1,21 +1,17 @@
-"""YAML loading for the pipeline's :class:`~gelifish.pipeline.Config`.
+"""YAML loading for the pipeline's :class:`~gelifish.Config` (the C++ structs of
+``cpp/gelifish/include/gelifish/config.hpp``, bound in ``gelifish._core``).
 
 ``config/gelifish.yaml`` has one section per lane -- ``preprocess``, ``ground``, ``mos``,
-``keypoints`` -- each key a field of that lane's config dataclass.  Precedence: dataclass defaults
+``keypoints`` -- each key a field of that lane's config struct.  Precedence: the structs' defaults
 < YAML file < overrides (``--set SECTION.KEY=VALUE`` on the command line).  Unknown sections and
 keys raise, so a mistyped knob fails at load instead of silently keeping a default.
 """
 from __future__ import annotations
 
-from dataclasses import fields
 from pathlib import Path
 from typing import Any, Mapping, Optional
 
-from gelifish.ground import GroundConfig
-from gelifish.keypoints import KeypointConfig
-from gelifish.mos import MosConfig
-from gelifish.pipeline import Config
-from gelifish.preprocess import PreprocessConfig
+from gelifish._core import Config, GroundConfig, KeypointConfig, MosConfig, PreprocessConfig
 
 __all__ = ["DEFAULT_CONFIG_PATH", "load", "add_args", "from_args"]
 
@@ -29,7 +25,7 @@ _SECTIONS = {"preprocess": PreprocessConfig, "ground": GroundConfig, "mos": MosC
 def load(path: Optional[Path | str] = None, overrides: Optional[Mapping[str, Any]] = None) -> Config:
     """The YAML at ``path`` plus ``overrides`` (``{"mos.delay": 10}``), validated.
 
-    ``None`` selects :data:`DEFAULT_CONFIG_PATH` when it exists, and otherwise plain dataclass
+    ``None`` selects :data:`DEFAULT_CONFIG_PATH` when it exists, and otherwise the structs'
     defaults.
     """
     import yaml
@@ -52,7 +48,7 @@ def load(path: Optional[Path | str] = None, overrides: Optional[Mapping[str, Any
         sections[name][field_name] = value
     built = {}
     for name, cls in _SECTIONS.items():
-        known = {f.name for f in fields(cls)}
+        known = set(cls.fields())
         if set(sections[name]) - known:
             raise ValueError(f"{name}: unknown key(s) {sorted(set(sections[name]) - known)}. "
                              f"Valid keys: {sorted(known)}")

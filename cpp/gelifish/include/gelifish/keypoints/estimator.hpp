@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "gelifish/common/lattice.hpp"
+#include "gelifish/config.hpp"
 #include "gelifish/mos/ring.hpp"
 #include "gelifish/common/rangebin.hpp"
 #include "gelifish/common/voxel.hpp"
@@ -277,9 +278,9 @@ inline std::pair<std::int64_t, std::int64_t> accumulate_buffer(
   return {static_cast<std::int64_t>(gone.size()), n_merged};
 }
 
-// The scalar configuration the estimator needs, built once on the Python side
-// and handed over.
-struct KeypointConfig {
+// The kernel's scalar parameters, in metres (estimator_params() derives them
+// from the user config).
+struct EstimatorParams {
   double buffer_voxel = 0.5;
   bool centroid = false;             // buffer_update == "centroid"
   bool range_weight = false;         // buffer_weight == "range"
@@ -311,6 +312,35 @@ struct KeypointConfig {
   double shape_radius = 1.5;
   std::int64_t shape_min_points = 8;
 };
+
+// The kernel's parameters from the user config (validated): lattice units to metres, the buffer's options.
+inline EstimatorParams estimator_params(const KeypointConfig& c) {
+  c.validate();
+  EstimatorParams k;
+  k.xy_max = c.xy_max;
+  k.z_min = c.z_min;
+  k.z_max = c.z_max;
+  k.N_h = c.N_h;
+  k.cell_size = c.cell_size;
+  k.window = c.window;
+  k.max_kp_per_slice = c.max_kp_per_slice;
+  k.novel_frac = c.novel_frac;
+  k.l_hit = c.l_hit;
+  k.l_miss = c.l_miss;
+  k.l_clamp = c.l_clamp;
+  k.tau_logodds = c.tau_logodds;
+  k.m_min_novel = c.m_min_novel;
+  k.see_through = c.see_through;
+  k.see_through_margin = c.see_through_margin;
+  k.assoc_recency = c.assoc_recency;
+  k.shape_min_points = c.shape_min_points;
+  k.gate_radius = c.gate_cells * c.cell_size;          // the kernel takes metres
+  k.buffer_voxel = c.voxel();
+  k.shape_radius = c.shape_radius * c.voxel();
+  k.centroid = c.buffer_update == "centroid";
+  k.range_weight = c.buffer_weight == "range";
+  return k;
+}
 
 // A persistent keypoint track.  The derived quantities (t_ref, shape class)
 // are computed where they are needed rather than stored.
@@ -373,7 +403,8 @@ struct Detections {
 // plane), sensor, lattice and stamp are pushed in each scan.
 class Estimator {
  public:
-  explicit Estimator(const KeypointConfig& cfg) : cfg_(cfg) {}
+  explicit Estimator(const EstimatorParams& cfg) : cfg_(cfg) {}
+  explicit Estimator(const KeypointConfig& c) : cfg_(estimator_params(c)) {}
 
   void set_ground(double gz, double gx, double gy) {
     gz_ = gz; gx_ = gx; gy_ = gy;
@@ -865,7 +896,7 @@ class Estimator {
     return nc_cov[f - nc_key] >= cfg_.novel_frac;
   }
 
-  KeypointConfig cfg_;
+  EstimatorParams cfg_;
   BufferState buf_;
   double gz_ = 0.0, gx_ = 0.0, gy_ = 0.0;   // ground under the sensor: height, gradient
   const MosRing* ring_ = nullptr;           // see `attach_ring`

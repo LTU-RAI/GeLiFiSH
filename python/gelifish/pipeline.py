@@ -20,33 +20,13 @@ from typing import Optional
 
 import numpy as np
 
-from gelifish.ground import GroundConfig, GroundSegmenter
-from gelifish.keypoints import KeypointConfig, KeypointEstimator, KeypointReport, Keypoints
-from gelifish.mos import MosConfig, MovingSegmenter
-from gelifish.preprocess import PreprocessConfig, preprocess as _preprocess
+from gelifish._core import Config
+from gelifish.ground import GroundSegmenter
+from gelifish.keypoints import KeypointEstimator, KeypointReport, Keypoints
+from gelifish.mos import MovingSegmenter
+from gelifish.preprocess import preprocess as _preprocess
 
 __all__ = ["Config", "Scan", "Report", "Gelifish"]
-
-
-@dataclass
-class Config:
-    """One section per lane; the defaults are the tuned method (``config/gelifish.yaml`` lists them)."""
-
-    preprocess: PreprocessConfig = field(default_factory=PreprocessConfig)
-    ground: GroundConfig = field(default_factory=GroundConfig)
-    mos: MosConfig = field(default_factory=MosConfig)
-    keypoints: KeypointConfig = field(default_factory=KeypointConfig)
-
-    def validate(self) -> None:
-        """Raise ``ValueError`` on a lane's own or a cross-lane combination that cannot work."""
-        self.preprocess.validate()
-        self.ground.validate()
-        self.mos.validate(self.ground.band)
-        self.keypoints.validate()
-        if self.keypoints.voxel() < self.preprocess.voxel:
-            raise ValueError("keypoints.buffer_voxel must be at least preprocess.voxel")
-        if self.keypoints.enabled and self.keypoints.clean and not self.mos.enabled:
-            raise ValueError("keypoints.clean needs mos.enabled")
 
 
 @dataclass
