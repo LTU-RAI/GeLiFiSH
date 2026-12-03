@@ -29,7 +29,6 @@ using Floats = py::array_t<double, py::array::c_style | py::array::forcecast>;
 py::array_t<bool> grow_moving_py(const Floats& xy, const Floats& h, const Flags& seed, double band,
                                  double cell, double zmax, double frac, double floor_h, double top,
                                  std::int64_t min_seeds) {
-  if (cell <= 0.0) throw std::invalid_argument("cell must be positive");
   const auto xi = xy.request(), hi = h.request(), si = seed.request();
   if (xi.ndim != 2 || xi.shape[1] != 2) throw std::invalid_argument("xy must have shape (n, 2)");
   const auto n = static_cast<std::size_t>(xi.shape[0]);

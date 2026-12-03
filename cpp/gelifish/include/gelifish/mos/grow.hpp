@@ -15,6 +15,7 @@
 #include <cmath>
 #include <cstdint>
 #include <numeric>
+#include <stdexcept>
 #include <vector>
 
 namespace gelifish {
@@ -83,6 +84,7 @@ inline std::vector<std::uint8_t> grow_moving(const double* xy, const double* h, 
                                              std::size_t n, double band, double cell, double zmax,
                                              double frac, double floor_h, double top,
                                              std::int64_t min_seeds) {
+  if (cell <= 0.0) throw std::invalid_argument("cell must be positive");
   using grow_detail::cell_key;
   std::vector<std::uint8_t> out(n, 0);
 

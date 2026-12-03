@@ -1,5 +1,6 @@
 // Keypoint lane: the map / detector / track estimator (keypoints/estimator.hpp)
-// and the per-scan array kernels the Python sequences around it.
+// and the per-scan window kernels (keypoints/window.hpp, common/voxel.hpp) the
+// Python sequences around it.
 #include <pybind11/stl.h>
 
 #include <algorithm>
@@ -11,6 +12,7 @@
 #include "gelifish/common/lattice.hpp"
 #include "gelifish/common/voxel.hpp"
 #include "gelifish/keypoints/estimator.hpp"
+#include "gelifish/keypoints/window.hpp"
 
 namespace gelifish {
 
@@ -53,98 +55,30 @@ py::tuple voxel_stats(const Points& xyz, double voxel, std::optional<Origin> ori
   return py::make_tuple(a_mean, to_array(cnt), to_array(uniq));
 }
 
-// Mask of points inside the local window: within xy_max of the sensor, and
-// between z_min - 2 and z_max + 2 m over the plane.
-py::array_t<bool> in_roi(const Points& P, double gz, double gx, double gy, double sx, double sy,
-                         double xy_max, double z_min, double z_max) {
+// in_roi (keypoints/window.hpp) as a bool array.
+py::array_t<bool> in_roi_py(const Points& P, double gz, double gx, double gy, double sx, double sy,
+                            double xy_max, double z_min, double z_max) {
   std::size_t n = 0;
   const double* p = points_ptr(P, n);
-  const Ground g{gz, gx, gy, sx, sy};
-  const double r2 = xy_max * xy_max;
+  const auto m = in_roi(p, n, Ground{gz, gx, gy, sx, sy}, xy_max, z_min, z_max);
   py::array_t<bool> out(static_cast<py::ssize_t>(n));
-  bool* o = out.mutable_data();
-  for (std::size_t i = 0; i < n; ++i) {
-    const double* q = p + 3 * i;
-    const double dx = q[0] - sx, dy = q[1] - sy;
-    const double zr = q[2] - g.at(q[0], q[1]);
-    o[i] = (dx * dx + dy * dy <= r2) && (zr >= z_min - 2.0) && (zr < z_max + 2.0);
-  }
+  std::transform(m.begin(), m.end(), out.mutable_data(), [](std::uint8_t b) { return b != 0; });
   return out;
 }
 
-// Per-(slice, cell) statistics of the buffer: one lattice pass, a sort, and one
-// pass that accumulates count, z extent and coordinate sums, in the sorted order
-// (the order fixes the rounding of the sums), and a second over each cell's run
-// for the covariance of its points about their mean (xx yy zz xy xz yz).
-py::tuple cell_table(const Points& Q, double gz, double gx, double gy, double sx, double sy,
-                     double z_min, double z_max, std::int64_t N_h, double cell_size,
-                     std::int64_t ix0, std::int64_t iy0, std::int64_t W, std::int64_t H) {
+// cell_table (keypoints/window.hpp) as (keys, count, zmin, zmax, sx, sy, sz, spread (C, 6)).
+py::tuple cell_table_py(const Points& Q, double gz, double gx, double gy, double sx, double sy,
+                        double z_min, double z_max, std::int64_t N_h, double cell_size,
+                        std::int64_t ix0, std::int64_t iy0, std::int64_t W, std::int64_t H) {
   std::size_t n = 0;
   const double* p = points_ptr(Q, n);
-  const Ground g{gz, gx, gy, sx, sy};
-  const Lattice L{z_min, z_max, cell_size, N_h, ix0, iy0, W, H};
-  const double dz = slice_thickness(L);
-
-  std::vector<std::int64_t> keys;
-  std::vector<std::uint32_t> keep;
-  keys.reserve(n);
-  keep.reserve(n);
-  for (std::size_t i = 0; i < n; ++i) {
-    std::int64_t k = 0;
-    if (lattice_key(p + 3 * i, g, L, dz, k)) {
-      keys.push_back(k);
-      keep.push_back(static_cast<std::uint32_t>(i));
-    }
-  }
-  const std::size_t v = keys.size();
-  const auto order = stable_key_order(keys);
-
-  // The surviving buffer in cell order.
-  std::vector<double> pts(3 * v);
-  double* ps = pts.data();
-  for (std::size_t i = 0; i < v; ++i) {
-    const double* q = p + 3 * static_cast<std::size_t>(keep[order[i]]);
-    ps[3 * i + 0] = q[0];
-    ps[3 * i + 1] = q[1];
-    ps[3 * i + 2] = q[2];
-  }
-
-  std::vector<std::int64_t> o_keys;
-  std::vector<double> o_cnt, o_zmin, o_zmax, o_sx, o_sy, o_sz, o_spread;
-  std::size_t i = 0;
-  while (i < v) {
-    const std::int64_t k = keys[order[i]];
-    double mnz = ps[3 * i + 2], mxz = mnz;
-    double ax = 0, ay = 0, az = 0;
-    std::size_t j = i;
-    for (; j < v && keys[order[j]] == k; ++j) {
-      const double X = ps[3 * j + 0], Y = ps[3 * j + 1], Z = ps[3 * j + 2];
-      mnz = std::min(mnz, Z);
-      mxz = std::max(mxz, Z);
-      ax += X; ay += Y; az += Z;
-    }
-    o_keys.push_back(k);
-    o_cnt.push_back(static_cast<double>(j - i));
-    o_zmin.push_back(mnz);
-    o_zmax.push_back(mxz);
-    o_sx.push_back(ax); o_sy.push_back(ay); o_sz.push_back(az);
-    const double m = static_cast<double>(j - i);
-    const double mx = ax / m, my = ay / m, mz = az / m;
-    double xx = 0, yy = 0, zz = 0, xy = 0, xz = 0, yz = 0;
-    for (std::size_t q = i; q < j; ++q) {
-      const double X = ps[3 * q + 0] - mx, Y = ps[3 * q + 1] - my, Z = ps[3 * q + 2] - mz;
-      xx += X * X; yy += Y * Y; zz += Z * Z;
-      xy += X * Y; xz += X * Z; yz += Y * Z;
-    }
-    o_spread.insert(o_spread.end(), {xx / m, yy / m, zz / m, xy / m, xz / m, yz / m});
-    i = j;
-  }
-
-  const auto c = static_cast<py::ssize_t>(o_keys.size());
-  py::array_t<double> a_spread(std::vector<py::ssize_t>{c, 6});
-  std::copy(o_spread.begin(), o_spread.end(), a_spread.mutable_data());
-  return py::make_tuple(to_array(o_keys), to_array(o_cnt), to_array(o_zmin), to_array(o_zmax),
-                        to_array(o_sx), to_array(o_sy), to_array(o_sz), a_spread);
+  const auto t = cell_table(p, n, Ground{gz, gx, gy, sx, sy},
+                            Lattice{z_min, z_max, cell_size, N_h, ix0, iy0, W, H});
+  const auto c = static_cast<py::ssize_t>(t.keys.size());
+  py::array_t<double> spread(std::vector<py::ssize_t>{c, 6});
+  std::copy(t.spread.begin(), t.spread.end(), spread.mutable_data());
+  return py::make_tuple(to_array(t.keys), to_array(t.count), to_array(t.zmin), to_array(t.zmax),
+                        to_array(t.sx), to_array(t.sy), to_array(t.sz), spread);
 }
 
 // Every track field as a dict of numpy arrays, live tracks then the retired
@@ -227,10 +161,10 @@ void bind_keypoints(py::module_& m) {
   m.def("voxel_stats", &voxel_stats, py::arg("xyz"), py::arg("voxel"),
         py::arg("origin") = py::none(),
         "Per-voxel centroid, contributing count and key, in key order.");
-  m.def("in_roi", &in_roi, py::arg("P"), py::arg("gz"), py::arg("gx"), py::arg("gy"),
+  m.def("in_roi", &in_roi_py, py::arg("P"), py::arg("gz"), py::arg("gx"), py::arg("gy"),
         py::arg("sx"), py::arg("sy"), py::arg("xy_max"), py::arg("z_min"), py::arg("z_max"),
         "Mask of points inside the local window.");
-  m.def("cell_table", &cell_table, py::arg("Q"), py::arg("gz"), py::arg("gx"), py::arg("gy"),
+  m.def("cell_table", &cell_table_py, py::arg("Q"), py::arg("gz"), py::arg("gx"), py::arg("gy"),
         py::arg("sx"), py::arg("sy"), py::arg("z_min"), py::arg("z_max"), py::arg("N_h"),
         py::arg("cell_size"), py::arg("ix0"), py::arg("iy0"), py::arg("W"), py::arg("H"),
         "Per-(slice, cell) statistics: (keys, count, zmin, zmax, sx, sy, sz, spread).");
