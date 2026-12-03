@@ -5,7 +5,7 @@
     <seq>/poses.txt             3x4 row-major per scan, camera frame
     <seq>/calib.txt             Tr: velodyne -> camera (identity for HeLiMOS)
 
-Imports numpy only: the drivers run in the methods' own environments and import this too.
+Imports numpy only: the drivers import it too.
 """
 from pathlib import Path
 

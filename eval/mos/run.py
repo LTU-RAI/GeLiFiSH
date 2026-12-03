@@ -34,7 +34,7 @@ ROOT = Path(__file__).resolve().parent
 SETS = {"semantickitti": "sequences", "helimos": "sensors"}
 METRICS = ("iou", "precision", "recall", "runtime")
 HEAD = {"iou": "IoU [%]", "precision": "P [%]", "recall": "R [%]", "runtime": "time [ms/scan]"}
-RUN = {"cores": "all", "threads": 1, "keep_masks": False, "retries": 1, "stage_dir": None}
+RUN = {"cores": "all", "keep_masks": False, "retries": 1}
 
 
 def parse_cores(spec):
@@ -48,7 +48,7 @@ def parse_cores(spec):
     return out
 
 
-def progress(job, work):
+def progress(job):
     """``(scans done, what it is doing)`` of a running driver, or None if it has not shown yet, read
     from the index of the scan it is on, which the driver writes to ``<out>/progress``.  Scans of the
     warm-up count."""
@@ -62,44 +62,34 @@ def progress(job, work):
     return done, what + (f", range {r + 1}/{len(ranges)}" if len(ranges) > 1 else "")
 
 
-def execute(job, pre, cores, keep, retries, stage, bar):
-    """Run a job's driver on ``cores``, score its masks: ``{variant: {"conf": (scans, 3), "runtime":
-    ms, "attempts": n}}``.  A driver that exits non-zero is run again, up to ``retries`` times (its
-    failed log is kept beside the job).  ``stage``: directory for the drivers' staged scans;
-    ``bar``: the job's progress bar."""
+def execute(job, pre, core, keep, retries, bar):
+    """Run a job's driver pinned to ``core`` (one thread), score its masks: ``{variant: {"conf": (scans,
+    3), "runtime": ms, "attempts": n}}``.  A driver that exits non-zero is run again, up to ``retries``
+    times (its failed log is kept beside the job).  ``bar``: the job's progress bar."""
     out = job["out"]
-    stage = None if stage is None else Path(stage).expanduser() / job["method"] / job["dataset"] / job["set"]
-    work = out / "work" if stage is None else stage
     spec = dict(method=job["method"], dataset=job["dataset"], seq=str(job["seq"]), out=str(out),
                 ranges=job["ranges"], scored=job["scored"], pre=pre,
-                variants=list(job["variants"].values()), device=job["device"],
-                threads=job["threads"], stage=None if stage is None else str(stage))
+                variants=list(job["variants"].values()))
     for attempt in range(retries + 1):
         shutil.rmtree(out, ignore_errors=True)
         out.mkdir(parents=True)
         (out / "job.json").write_text(json.dumps(spec))
         bar.reset()
         bar.set_postfix_str("starting" + (f", attempt {attempt + 1}" if attempt else ""))
-        env = {**os.environ, **{v: str(len(cores)) for v in
-                                ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS")}}
-        try:
-            with open(out / "log.txt", "w") as log:
-                r = subprocess.Popen(["taskset", "-c", ",".join(map(str, cores)), job["python"],
-                                      str(job["driver"]), str(out / "job.json")],
-                                     env=env, stdout=log, stderr=subprocess.STDOUT)
-                while True:
-                    try:
-                        r.wait(1)
-                        break
-                    except subprocess.TimeoutExpired:
-                        st = progress(job, work)
-                        if st:
-                            bar.n = max(bar.n, st[0])
-                            bar.set_postfix_str(st[1], refresh=False)
-                        bar.refresh()
-        finally:
-            if stage is not None:
-                shutil.rmtree(stage, ignore_errors=True)
+        env = {**os.environ, **{v: "1" for v in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS")}}
+        with open(out / "log.txt", "w") as log:
+            r = subprocess.Popen(["taskset", "-c", str(core), sys.executable, str(job["driver"]),
+                                  str(out / "job.json")], env=env, stdout=log, stderr=subprocess.STDOUT)
+            while True:
+                try:
+                    r.wait(1)
+                    break
+                except subprocess.TimeoutExpired:
+                    st = progress(job)
+                    if st:
+                        bar.n = max(bar.n, st[0])
+                        bar.set_postfix_str(st[1], refresh=False)
+                    bar.refresh()
         if not r.returncode:
             break
         failed_log = out.with_name(f"{out.name}.failed{attempt}.log")
@@ -163,7 +153,7 @@ def main():
     ap.add_argument("--config", type=Path, default=ROOT / "config.yaml")
     ap.add_argument("--stop", type=int, default=None, help="scans below N only")
     ap.add_argument("--datasets", nargs="+", help="only these (default: all in the config)")
-    ap.add_argument("--work", type=Path, default=ROOT / "work", help="masks and driver logs")
+    ap.add_argument("--work", type=Path, default=ROOT.parent / "out" / "mos_work", help="masks and driver logs")
     ap.add_argument("--keep-masks", action="store_true", help="keep the masks (config: run.keep_masks)")
     ap.add_argument("--out", type=Path, help="write the numbers as JSON, and the tables as <out>.md")
     ap.add_argument("--resume", action="store_true",
@@ -184,13 +174,7 @@ def main():
         bad = [v for v in variants if v not in spec["variants"]]
         if bad:
             raise SystemExit(f"{mname}: unknown variant {bad}; available: {', '.join(spec['variants'])}")
-        device = mcfg.get("device", spec["devices"][0])
-        if device not in spec["devices"]:
-            raise SystemExit(f"{mname}: device {device!r}; available: {', '.join(spec['devices'])}")
-        threads = mcfg.get("threads", run["threads"] if device == "cuda" else 1)
-        if threads > len(parse_cores(run["cores"])):
-            raise SystemExit(f"{mname}: {threads} threads, but run.cores has {len(parse_cores(run['cores']))}")
-        meta[mname] = dict(title=spec["title"], device=device, threads=threads, variants=variants)
+        meta[mname] = dict(title=spec["title"], variants=variants)
         for dname, ds in cfg["datasets"].items():
             if a.datasets and dname not in a.datasets:
                 continue
@@ -199,10 +183,7 @@ def main():
             bad = [m for m in ds.get("metrics", METRICS) if m not in METRICS]
             if bad:
                 raise SystemExit(f"{dname}: unknown metric {bad}; available: {', '.join(METRICS)}")
-            sets = ds[SETS[dname]]
-            if dname == "semantickitti" and spec["learned"] and "learned_sequences" in ds:
-                sets = [s for s in sets if s in ds["learned_sequences"]]
-            for s in sets:
+            for s in ds[SETS[dname]]:
                 seq = Sequence(Path(ds["root"]).expanduser() / s)
                 if (dname, s) not in plans:
                     plans[dname, s] = plan(dname, ds, seq, a.stop)
@@ -210,9 +191,7 @@ def main():
                 if not scored:                      # e.g. --stop below the split's first scan
                     continue
                 jobs.append(dict(method=mname, dataset=dname, set=s, seq=seq.dir, ranges=ranges,
-                                 scored=scored, device=device, threads=threads,
-                                 variants={v: spec["variants"][v] for v in variants},
-                                 python=os.path.expanduser(mcfg.get("python", sys.executable)),
+                                 scored=scored, variants={v: spec["variants"][v] for v in variants},
                                  driver=ROOT / spec["driver"],
                                  out=a.work / mname / dname / s))
     for j in jobs:
@@ -234,14 +213,14 @@ def main():
         jobs = [j for j in jobs if not done_before(j)]
         tqdm.write(f"resume: {n - len(jobs)} of {n} jobs already in {a.out}, running {len(jobs)}")
 
-    cores = parse_cores(run["cores"])
+    core = parse_cores(run["cores"])[0]
     done, failed = [], []
     for j in tqdm(jobs, unit="job", desc="jobs".ljust(28), position=0):
         name = f"{j['method']} {j['dataset']} {j['set']}"
         bar = tqdm(total=sum(hi - lo for lo, hi in j["ranges"]), unit="scan", position=1, leave=False,
                    desc=name.ljust(28))
         try:
-            done.append((j, execute(j, pre, cores[:j["threads"]], keep, run["retries"], run["stage_dir"], bar)))
+            done.append((j, execute(j, pre, core, keep, run["retries"], bar)))
             tqdm.write(f"done   {name}")
         except Exception as e:                      # one failed job does not stop the run
             failed.append((j, e))
@@ -278,8 +257,7 @@ def main():
             for m, mt in meta.items():
                 for v in mt["variants"]:
                     if dname in res.get(m, {}).get(v, {}):
-                        dev = "GPU" if mt["device"] == "cuda" else f"CPU {mt['threads']} thread"
-                        labels[m, v] = f"{mt['title']} {v}" + (f" ({dev})" if metric == "runtime" else "")
+                        labels[m, v] = f"{mt['title']} {v}" + (" (CPU 1 thread)" if metric == "runtime" else "")
             title = (f"{dname} | {HEAD[metric]} | crop {pre['min_range']:g}-{pre['max_range']:g} m, "
                      f"voxel {pre['voxel']:g} m")
             head, rows = table(res, labels, dname, sets, metric)
