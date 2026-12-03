@@ -1,0 +1,51 @@
+# Moving-object-segmentation evaluation of GeLiFiSH, online and delayed, as in the paper: every method
+# below on every dataset below.
+#
+#   python eval/mos/run.py [--config eval/mos/config.yaml] [--stop N] [--datasets semantickitti helimos]
+#                          [--work eval/out/mos_work] [--out eval/out/mos/results.json]
+#
+# --stop N: scans below N only (smoke runs).  Metrics: iou (the main one), precision, recall: the
+# confusion summed over the scored scans of a sequence / sensor, unlabeled and outlier ignored,
+# labels 251 and above moving (the official moving-class IoU); runtime: ms per scan of the method's own
+# work (scoring excluded), warm-up scans included.  Dataset roots: the environment variables
+# GELIFISH_SEMANTICKITTI and GELIFISH_HELIMOS.
+
+run:
+  # Jobs run alone, one after the other, in this file's order (method, dataset, sequence): each
+  # sequence has the machine to itself, so the runtimes are not under load.
+  cores: all           # CPUs a job may be pinned to (e.g. "0-5,10-31"; all = every CPU this process may
+                       # use); a job runs on the first
+  keep_masks: false    # keep the per-scan masks under --work (re-scoring needs no re-run)
+  retries: 1           # a driver that exits non-zero is run again this many times
+
+# The scan every method gets, in the sensor frame: crop, then one centroid per voxel.  The method
+# labels the centroids; each raw cropped point is scored with its voxel's label.  Points outside
+# the crop are not part of the scan, so no method is scored on them.  As the GS evaluation.
+preprocess:
+  min_range: 3.0       # m, horizontal distance: the car's body and its near returns
+  max_range: 80.0      # m, horizontal distance
+  voxel: 0.1           # m, 0 = no voxelization
+
+# variants: the latencies to score (online = labelled when the scan arrives; delayed = labelled 10 scans
+# late, the scans after it voting too).  GeLiFiSH runs its defaults on the sequence's GT poses, the
+# keypoint lane off (the runtime is the ground and moving lanes').
+methods:
+  gelifish: {variants: [online, delayed]}
+
+# Available: semantickitti, helimos.  Remove an entry to skip it.
+datasets:
+  # SemanticKITTI-MOS: every scan of a sequence, one run per sequence.
+  semantickitti:
+    root: ${GELIFISH_SEMANTICKITTI}
+    sequences: ["00", "01", "02", "03", "04", "05", "06", "07", "08", "09", "10"]
+    metrics: [iou, precision, recall, runtime]
+
+  # HeLiMOS (HeLiPR KAIST05, four sensors on one car): the labelled scans of `split` (test | val |
+  # train | all labelled), in contiguous chunks; each chunk is a fresh run started `warmup`
+  # scans earlier (run, not scored: the methods are stateful).  Mean over the sensors.
+  helimos:
+    root: ${GELIFISH_HELIMOS}
+    sensors: [Aeva, Avia, Ouster, Velodyne]
+    split: test
+    warmup: 80
+    metrics: [iou, precision, recall, runtime]
