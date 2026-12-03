@@ -21,6 +21,15 @@ struct PreprocessConfig {
   double max_range = 80.0;   // m, horizontal: beyond it the returns are too sparse to use
   double voxel = 0.1;        // m, the centroid grid
 
+  // Every field as f(name, member pointer), in the yaml's order: one list for the bindings and the ROS
+  // parameters.
+  template <class F>
+  static void for_each_field(F&& f) {
+    f("min_range", &PreprocessConfig::min_range);
+    f("max_range", &PreprocessConfig::max_range);
+    f("voxel", &PreprocessConfig::voxel);
+  }
+
   void validate() const {
     if (min_range < 0.0) throw std::invalid_argument("min_range must be >= 0");
     if (max_range <= min_range) throw std::invalid_argument("max_range must exceed min_range");
@@ -57,6 +66,34 @@ struct GroundConfig {
   double gate = 3.0;               // m, the sanity gate on the sensor's height over the plane (0: off)
   double h_nom = 2.0;              // m, the nominal mount height the gate is centred on
   int hold_max = 50;               // scans the last good plane may be kept in a row
+
+  // Every field as f(name, member pointer), in the yaml's order.
+  template <class F>
+  static void for_each_field(F&& f) {
+    f("voxel", &GroundConfig::voxel);
+    f("cell_size", &GroundConfig::cell_size);
+    f("radius", &GroundConfig::radius);
+    f("low_band", &GroundConfig::low_band);
+    f("step", &GroundConfig::step);
+    f("band", &GroundConfig::band);
+    f("wall_need", &GroundConfig::wall_need);
+    f("delta", &GroundConfig::delta);
+    f("flat", &GroundConfig::flat);
+    f("upright", &GroundConfig::upright);
+    f("percentile", &GroundConfig::percentile);
+    f("min_points", &GroundConfig::min_points);
+    f("wall_cell", &GroundConfig::wall_cell);
+    f("wall_layers", &GroundConfig::wall_layers);
+    f("ransac_iters", &GroundConfig::ransac_iters);
+    f("ransac_min_inliers", &GroundConfig::ransac_min_inliers);
+    f("cells", &GroundConfig::cells);
+    f("shear", &GroundConfig::shear);
+    f("z_min", &GroundConfig::z_min);
+    f("z_max", &GroundConfig::z_max);
+    f("gate", &GroundConfig::gate);
+    f("h_nom", &GroundConfig::h_nom);
+    f("hold_max", &GroundConfig::hold_max);
+  }
 
   void validate() const {
     const std::pair<const char*, double> positive[] = {
@@ -97,6 +134,32 @@ struct MosConfig {
   double voxel_decay = 0.97;           // the memory's decay per observation of a voxel
   bool grow = true;                    // region growing
   bool voxel = true;                   // the voxel memory, the second source of seeds
+
+  // Every field as f(name, member pointer), in the yaml's order.
+  template <class F>
+  static void for_each_field(F&& f) {
+    f("enabled", &MosConfig::enabled);
+    f("delay", &MosConfig::delay);
+    f("votes", &MosConfig::votes);
+    f("vote_frac", &MosConfig::vote_frac);
+    f("margin", &MosConfig::margin);
+    f("history", &MosConfig::history);
+    f("voxel_tol", &MosConfig::voxel_tol);
+    f("grow_frac", &MosConfig::grow_frac);
+    f("voxel_size", &MosConfig::voxel_size);
+    f("voxel_range", &MosConfig::voxel_range);
+    f("res", &MosConfig::res);
+    f("fill", &MosConfig::fill);
+    f("vote_den", &MosConfig::vote_den);
+    f("grow_min_seeds", &MosConfig::grow_min_seeds);
+    f("grow_zmax", &MosConfig::grow_zmax);
+    f("grow_top", &MosConfig::grow_top);
+    f("grow_floor", &MosConfig::grow_floor);
+    f("grow_ground", &MosConfig::grow_ground);
+    f("voxel_decay", &MosConfig::voxel_decay);
+    f("grow", &MosConfig::grow);
+    f("voxel", &MosConfig::voxel);
+  }
 
   // `band`: the ground band (ground.band) the heights are cut at.
   void validate(double band) const {
@@ -151,6 +214,35 @@ struct KeypointConfig {
   bool see_through = true;               // miss a track the scan saw past (reads MOS's ring)
   double see_through_margin = 1.0;       // m beyond the track the return must lie
 
+  // Every field as f(name, member pointer), in the yaml's order.
+  template <class F>
+  static void for_each_field(F&& f) {
+    f("enabled", &KeypointConfig::enabled);
+    f("tau_logodds", &KeypointConfig::tau_logodds);
+    f("l_hit", &KeypointConfig::l_hit);
+    f("l_miss", &KeypointConfig::l_miss);
+    f("m_min_novel", &KeypointConfig::m_min_novel);
+    f("novel_frac", &KeypointConfig::novel_frac);
+    f("N_h", &KeypointConfig::N_h);
+    f("z_min", &KeypointConfig::z_min);
+    f("z_max", &KeypointConfig::z_max);
+    f("cell_size", &KeypointConfig::cell_size);
+    f("xy_max", &KeypointConfig::xy_max);
+    f("window", &KeypointConfig::window);
+    f("max_kp_per_slice", &KeypointConfig::max_kp_per_slice);
+    f("buffer_voxel", &KeypointConfig::buffer_voxel);
+    f("buffer_update", &KeypointConfig::buffer_update);
+    f("buffer_weight", &KeypointConfig::buffer_weight);
+    f("clean", &KeypointConfig::clean);
+    f("shape_radius", &KeypointConfig::shape_radius);
+    f("shape_min_points", &KeypointConfig::shape_min_points);
+    f("gate_cells", &KeypointConfig::gate_cells);
+    f("assoc_recency", &KeypointConfig::assoc_recency);
+    f("l_clamp", &KeypointConfig::l_clamp);
+    f("see_through", &KeypointConfig::see_through);
+    f("see_through_margin", &KeypointConfig::see_through_margin);
+  }
+
   // The map's voxel v_b: buffer_voxel, or half the cell.
   double voxel() const { return buffer_voxel ? *buffer_voxel : 0.5 * cell_size; }
 
@@ -184,6 +276,15 @@ struct Config {
   GroundConfig ground;
   MosConfig mos;
   KeypointConfig keypoints;
+
+  // Every field as f(name, member pointer), in the yaml's order.
+  template <class F>
+  static void for_each_field(F&& f) {
+    f("preprocess", &Config::preprocess);
+    f("ground", &Config::ground);
+    f("mos", &Config::mos);
+    f("keypoints", &Config::keypoints);
+  }
 
   // A lane's own or a cross-lane combination that cannot work.
   void validate() const {

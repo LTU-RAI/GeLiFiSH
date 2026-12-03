@@ -1,0 +1,97 @@
+# GeLiFiSH node parameters.  The pipeline sections below hold every field of config/gelifish.yaml at its
+# default (see that file for what each one means); `--ros-args -p ground.gate:=0.0` or a copy of this file
+# changes them.  Read once at startup.  Optional fields take a negative value for unset (derived).
+gelifish:
+  ros__parameters:
+    # Input: a PointCloud2 in the sensor's frame.  A deskewed cloud is preferred (each scan one rigid
+    # snapshot), e.g. FAST-LIO's /cloud_registered_body (frame body) or GLIM's deskewed points.
+    cloud_topic: /glim_ros/points
+    # The gravity-aligned frame the scan's pose is looked up in (TF: world_frame <- the cloud's frame at its
+    # stamp), e.g. FAST-LIO camera_init, GLIM odom / map.
+    world_frame: odom
+    tf_timeout: 0.1                # s to wait for that transform; the scan is skipped without it
+    input_reliable: false          # reliable input QoS: every scan of a reliable publisher (a bag); false (best
+                                   # effort) is what a sensor driver publishes
+    publish_ground_cloud: false    # ~/ground: the scan's ground points alone
+    publish_moving_cloud: false    # ~/moving: the scan's moving points alone
+    publish_markers: true          # ~/markers: keypoint ellipsoids, the ground patch
+    marker_sigma: 2.0              # ellipsoid size, standard deviations
+    marker_covariance: support     # support (the points behind the latest detection) or position (Sigma_pos)
+    marker_window: 50              # scans: ellipsoids only for keypoints observed this recently
+    keypoints_window: 0            # scans: ~/keypoints only those observed this recently; 0 = the whole map
+
+    preprocess:
+      min_range: 3.0
+      max_range: 80.0
+      voxel: 0.1
+    ground:
+      voxel: 0.2 #0.5
+      cell_size: 0.5 #1.0
+      radius: 20.0
+      low_band: 1.0
+      step: 0.25
+      band: 0.3
+      wall_need: 2
+      delta: 0.2
+      flat: 0.1
+      upright: 0.707
+      percentile: 5.0
+      min_points: 50
+      wall_cell: 0.1
+      wall_layers: 6
+      ransac_iters: 250
+      ransac_min_inliers: 200
+      cells: true
+      shear: true
+      z_min: 0.0
+      z_max: 20.0
+      gate: 3.0
+      h_nom: 2.0
+      hold_max: 50
+    mos:
+      enabled: true
+      delay: 0
+      votes: 2
+      vote_frac: 0.55
+      margin: -1.0   # unset: derived
+      history: 30
+      voxel_tol: 0.15
+      grow_frac: 0.3
+      voxel_size: -1.0   # unset: derived
+      voxel_range: 50.0
+      res: 0.3
+      fill: 4.0
+      vote_den: reach
+      grow_min_seeds: 5
+      grow_zmax: 2.5
+      grow_top: 2.5
+      grow_floor: -0.1
+      grow_ground: 0.1
+      voxel_decay: 0.97
+      grow: true
+      voxel: true
+    keypoints:
+      enabled: true
+      tau_logodds: 2.0
+      l_hit: 0.85
+      l_miss: -0.3
+      m_min_novel: 4
+      novel_frac: 0.3
+      N_h: 10
+      z_min: 0.0
+      z_max: 5.0 #20.0
+      cell_size: 0.5 #1.0
+      xy_max: 100.0
+      window: 3
+      max_kp_per_slice: 0
+      buffer_voxel: -1.0   # unset: derived
+      buffer_update: centroid
+      buffer_weight: range
+      clean: true
+      shape_radius: 3.0
+      shape_min_points: 4
+      gate_cells: 0.75
+      assoc_recency: 50
+      l_clamp: 8.0
+      see_through: true
+      see_through_margin: 1.0

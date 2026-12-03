@@ -170,6 +170,12 @@ buffer: grey / viridis / turbo / flat). Its settings are saved on exit to
 `~/.config/gelifish/viz.json` (`$XDG_CONFIG_HOME`) and restored on the next run; `--sigma` overrides the
 saved one.
 
+## ROS 2
+
+`ros/` is a ROS 2 (Jazzy) package, `gelifish_ros`: a node that runs the pipeline on a PointCloud2 stream posed by
+TF (a deskewed cloud preferred, e.g. FAST-LIO's), publishing the labelled scan, the keypoints and RViz markers.
+Build it with colcon from the workspace; see [ros/README.md](ros/README.md).
+
 ## Evaluation
 
 `eval/` runs the paper's experiments: GS and MOS on SemanticKITTI and HeLiMOS, keypoint repeatability and
@@ -196,4 +202,5 @@ registration on HeLiPR, and the runtime per scan. How to run them: [eval/README.
 | `python/gelifish/config.py` | yaml <-> `Config`, `--config` / `--set` |
 | `python/gelifish/io.py` | SemanticKITTI-layout and HeLiPR reader |
 | `python/gelifish/viz.py` | live viewer |
+| `ros/` | the ROS 2 package `gelifish_ros`: node, launch, parameters, RViz config |
 | `eval/` | the paper's experiments: a runner and config per experiment (`gs/`, `mos/`, `kp/`, `timing/`) |
