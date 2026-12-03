@@ -9,7 +9,7 @@ description = "GeLiFiSH: pose-free ground, moving-point labels and persistent ke
 requires-python = ">=3.10"
 authors = [{ name = "Nikolaos Stathoulopoulos", email = "niksta@ltu.se" }]
 license = { text = "MIT" }
-dependencies = ["numpy>=1.23", "scipy", "pyyaml"]
+dependencies = ["numpy>=1.23", "scipy", "pyyaml", "tqdm"]
 
 [project.optional-dependencies]
 viz = ["pyridescence"]

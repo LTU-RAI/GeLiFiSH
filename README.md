@@ -54,7 +54,7 @@ pip install scikit-build-core pybind11 cmake ninja
 pip install --no-build-isolation -e "./python[viz]"      # viz: the live viewer, optional
 ```
 
-The core needs numpy, scipy, pyyaml and Eigen headers. OpenMP is used if found: the ring's votes,
+The core needs numpy, scipy, pyyaml, tqdm (progress bars) and Eigen headers. OpenMP is used if found: the ring's votes,
 the voxel memory and the keypoint shapes split over `OMP_NUM_THREADS`, and the results do not
 depend on it. The `viz` extra adds pyridescence (it needs a display). `--no-build-isolation` matters: with isolation the build tree records
 a throwaway `/tmp/pip-build-env` cmake, and the editable rebuild fails on every later import.
@@ -154,6 +154,11 @@ buffer: grey / viridis / turbo / flat). Its settings are saved on exit to
 `~/.config/gelifish/viz.json` (`$XDG_CONFIG_HOME`) and restored on the next run; `--sigma` overrides the
 saved one.
 
+## Evaluation
+
+`eval/` runs the paper's experiments: GS and MOS on SemanticKITTI and HeLiMOS, keypoint repeatability and
+registration on HeLiPR, and the runtime per scan. How to run them: [eval/README.md](eval/README.md).
+
 ## Layout
 
 | path | what |
@@ -172,3 +177,4 @@ saved one.
 | `python/gelifish/config.py` | yaml <-> `Config`, `--config` / `--set` |
 | `python/gelifish/io.py` | SemanticKITTI-layout and HeLiPR reader |
 | `python/gelifish/viz.py` | live viewer |
+| `eval/` | the paper's experiments: a runner and config per experiment (`gs/`, `mos/`, `kp/`, `timing/`) |
