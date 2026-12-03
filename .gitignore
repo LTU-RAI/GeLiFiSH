@@ -10,3 +10,4 @@ build/
 *.npy
 imgui.ini
 .vscode/
+eval/out/

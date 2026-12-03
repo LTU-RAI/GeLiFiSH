@@ -1,0 +1,62 @@
+# Ground-segmentation evaluation of GeLiFiSH and its ablation, as in the paper: every method below on every
+# dataset below (or the ones it lists), the listed metrics.
+#
+#   python eval/gs/run.py [--config eval/gs/config.yaml] [--stop N] [--datasets semantickitti helimos] [--out eval/out/gs/results.json]
+#
+# --stop N: SemanticKITTI scans [0, N) per sequence; HeLiMOS reference scans below N (smoke runs).
+# Dataset roots: the environment variables GELIFISH_SEMANTICKITTI and GELIFISH_HELIMOS.
+
+# The scan every method gets, in the sensor frame: crop, then one centroid per voxel.  The method
+# labels the centroids; each raw cropped point is scored with its voxel's label.  Points outside
+# the crop are not part of the scan, so no method is scored on them.
+preprocess:
+  min_range: 3.0       # m, horizontal distance: the car's body and its near returns
+  max_range: 80.0      # m, horizontal distance
+  voxel: 0.1           # m, 0 = no voxelization
+
+# gelifish takes any gelifish.GroundConfig field as an attribute, plus `prior` and max_range (which must
+# equal preprocess.max_range).  An entry under another name is a variant: `method` is the method it runs
+# (default: its own name), `datasets` where it runs (default: every dataset below); its other keys are the
+# method's.
+#
+# Ablation, SemanticKITTI only.  Prior: the previous scan's plane seeds the next (`prior: false`: no previous
+# plane, RANSAC seeds every scan).  Patches: ground patches grown from the plane (`cells: false`: labels
+# against the plane alone).  `gelifish` has both.
+methods:
+  gelifish: {}
+  gelifish_no_patches:          {method: gelifish, datasets: [semantickitti], cells: false}
+  gelifish_no_prior:            {method: gelifish, datasets: [semantickitti], prior: false}
+  gelifish_no_prior_no_patches: {method: gelifish, datasets: [semantickitti], prior: false, cells: false}
+
+# Available: semantickitti, helimos.  Remove an entry to skip it.
+datasets:
+  # SemanticKITTI, Patchwork++'s evaluation protocol: per-scan P / R / F1 against the labels (ground =
+  # road, parking, sidewalk, other-ground, lane-marking, terrain; unlabeled, outlier and vegetation
+  # are not scored), mean over a sequence's scans.  Summary: mean +- std (n-1) over the sequences;
+  # runtime: mean +- std over scans, the method's call alone (preprocessing excluded).
+  semantickitti:
+    root: ${GELIFISH_SEMANTICKITTI}
+    sequences: ["00", "01", "02", "03", "04", "05", "06", "07", "08", "09", "10"]
+    intensity_max: 1.0      # full scale of the intensity channel: the .bin reflectance is [0, 1]
+    metrics: [precision, recall, f1, runtime]
+
+  # HeLiMOS (HeLiPR KAIST05, four sensors on one car, no ground labels): cross-sensor consistency.
+  # Each sensor's ground labels against the reference sensor's, same method, at the same time (GT
+  # poses): both are put on world voxels of `world_voxel`, a voxel's label is the majority of the
+  # sensor's points in it, voxels holding a moving point are dropped, and the voxels both sensors
+  # saw are compared.  iou = both ground / (either ground), agreement = same label / all, counted
+  # over every compared frame.  Summary: mean over the compared sensors.
+  helimos:
+    root: ${GELIFISH_HELIMOS}
+    reference: Ouster
+    world_voxel: 0.2        # m
+    # Per sensor: frame_offset, scan index of the sensor at the reference scan's time minus the
+    # reference's index (default 0); intensity_max, the largest value of the sensor's intensity channel
+    # (its specification), which scales intensity to [0, 1] for the methods.  intensity_max is required:
+    # a missing value stops the run; `raw` leaves the sensor's intensity as it is.
+    sensors:
+      Ouster:   {intensity_max: 65535}                   # signal photons, 16-bit unsigned
+      Aeva:     {intensity_max: raw, frame_offset: -1}   # float, spec not found: left unscaled
+      Avia:     {intensity_max: 255}                     # 8-bit reflectivity
+      Velodyne: {intensity_max: 255}                     # 8-bit calibrated reflectivity
+    metrics: [iou, agreement, runtime]

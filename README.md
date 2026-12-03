@@ -1,6 +1,6 @@
 # GeLiFiSH 🪼 – **Ge**ometric **Li**DAR **Fi**ltering with **S**equential **H**ypothesis testing
 
-<p align="center">
+<p align="left">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/gelifish_dark.gif">
     <img src="assets/gelifish_light.gif" alt="GeLiFiSH" width="412">
