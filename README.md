@@ -166,12 +166,13 @@ registration on HeLiPR, and the runtime per scan. How to run them: [eval/README.
 |---|---|
 | `config/gelifish.yaml` | the defaults, one section per lane |
 | `cpp/gelifish/include/gelifish/config.hpp` | every lane's config struct: fields, defaults, validation |
+| `cpp/gelifish/include/gelifish/preprocess/` | crop + voxelization |
 | `cpp/gelifish/include/gelifish/common/` | voxel packing, lattice, range-image bin (shared) |
 | `cpp/gelifish/include/gelifish/ground/` | GS segmenter, RANSAC seed plane |
 | `cpp/gelifish/include/gelifish/mos/` | range-image ring, voxel memory, region growing |
 | `cpp/gelifish/include/gelifish/keypoints/` | map, detector, tracks |
-| `python/pybind/` | one pybind11 module (`gelifish._core`): the config structs, then a binding file per lane |
-| `python/gelifish/preprocess.py` | crop + voxelization |
+| `python/pybind/` | one pybind11 module (`gelifish._core`): the config structs, preprocessing, then a binding file per lane |
+| `python/gelifish/preprocess.py` | `keep`, `crop`, `voxelize`, `preprocess` (wrappers) |
 | `python/gelifish/ground.py` | `GroundSegmenter`, `LocalPlane` |
 | `python/gelifish/mos.py` | `MovingSegmenter`, `grow_moving` |
 | `python/gelifish/keypoints.py` | `KeypointEstimator`, `Keypoints`, `KeypointState` |
