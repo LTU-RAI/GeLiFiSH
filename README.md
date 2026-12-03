@@ -169,12 +169,12 @@ registration on HeLiPR, and the runtime per scan. How to run them: [eval/README.
 | `cpp/gelifish/include/gelifish/preprocess/` | crop + voxelization |
 | `cpp/gelifish/include/gelifish/common/` | voxel packing, lattice, range-image bin (shared) |
 | `cpp/gelifish/include/gelifish/ground/` | GS segmenter, RANSAC seed plane |
-| `cpp/gelifish/include/gelifish/mos/` | range-image ring, voxel memory, region growing |
+| `cpp/gelifish/include/gelifish/mos/` | range-image ring, voxel memory, region growing, the segmenter (seeds, online and delayed labels) |
 | `cpp/gelifish/include/gelifish/keypoints/` | map, detector, tracks, per-scan window (ROI, cell table) |
 | `python/pybind/` | one pybind11 module (`gelifish._core`): the config structs, preprocessing, then a binding file per lane |
 | `python/gelifish/preprocess.py` | `keep`, `crop`, `voxelize`, `preprocess` (wrappers) |
 | `python/gelifish/ground.py` | `GroundSegmenter`, `LocalPlane` |
-| `python/gelifish/mos.py` | `MovingSegmenter`, `grow_moving` |
+| `python/gelifish/mos.py` | `MovingSegmenter` (wrapper), `grow_moving` |
 | `python/gelifish/keypoints.py` | `KeypointEstimator`, `Keypoints`, `KeypointState` |
 | `python/gelifish/pipeline.py` | `Scan`, `Report`, `Gelifish`: frames, the chain, outputs |
 | `python/gelifish/config.py` | yaml <-> `Config`, `--config` / `--set` |

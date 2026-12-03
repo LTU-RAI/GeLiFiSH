@@ -24,8 +24,7 @@ keeping the newest scan only.
 """
 from __future__ import annotations
 
-from collections import deque
-from typing import Optional, Tuple
+from typing import Optional
 
 import numpy as np
 
@@ -35,8 +34,6 @@ from gelifish.ground import GroundConfig, LocalPlane
 from gelifish.preprocess import PreprocessConfig
 
 __all__ = ["MosConfig", "MovingSegmenter", "grow_moving"]
-
-_VOXEL_RESET = 60.0     # s a voxel may go unobserved before its memory starts over
 
 
 def grow_moving(xy: np.ndarray, h: np.ndarray, seed: np.ndarray, band: float,
@@ -57,149 +54,34 @@ def grow_moving(xy: np.ndarray, h: np.ndarray, seed: np.ndarray, band: float,
 
 
 class MovingSegmenter:
-    """MOS scan by scan: :meth:`update` takes the scan, :meth:`online` / :meth:`delayed` label it."""
+    """MOS scan by scan: :meth:`update` takes the scan, :meth:`online` / :meth:`delayed` label it.  The work is
+    ``MovingSegmenter`` (``mos/segmenter.hpp``)."""
 
     def __init__(self, cfg: Optional[MosConfig] = None, ground: Optional[GroundConfig] = None,
                  pre: Optional[PreprocessConfig] = None, visibility: bool = False) -> None:
         self.cfg = cfg if cfg is not None else MosConfig()
-        ground = ground if ground is not None else GroundConfig()
-        pre = pre if pre is not None else PreprocessConfig()
-        self.cfg.validate(ground.band)
-        c = self.cfg
-        self._band = ground.band
-        self._margin = c.margin if c.margin is not None else ground.voxel   # Delta r = v_g
-        self._vm = c.voxel_size if c.voxel_size is not None else 0.5 * ground.voxel   # v_m = v_g / 2
-        self._visibility = visibility       # the ring also builds the seen-through test's images
-        self._ring = _core.MosRing(c.history + c.delay if c.enabled else 1, c.res, c.fill)
-        self._vox = (_core.VoxMem(self._vm, c.voxel_range, ground.band, c.grow_zmax, self._margin,
-                                  c.voxel_tol, pre.min_range, c.voxel_decay, _VOXEL_RESET,
-                                  c.delay + 1 if c.delay > 0 else 0)
-                     if c.enabled and c.voxel else None)
-        # Delayed labels: the last delay + 1 scans' (points, height over the plane, GS's ground
-        # mask, online (votes, denominator) once online() saw the scan: the scans before it are the
-        # ones its delayed label counts, so they are not voted again).
-        self._delayed = c.enabled and c.delay > 0
-        self._rec: deque = deque(maxlen=c.delay + 1)
-        self._cur = None                    # (Pa, h, ground_mask) of the scan update saw last
-        self._online: Optional[np.ndarray] = None
+        self._ms = _core.MovingSegmenter(self.cfg, ground if ground is not None else GroundConfig(),
+                                         pre if pre is not None else PreprocessConfig(), visibility)
 
     @property
     def ring(self):
         """The ring of range images (what the keypoint lane's seen-through test reads)."""
-        return self._ring
+        return self._ms.ring
 
     def update(self, Pa: np.ndarray, sensor: np.ndarray, plane: LocalPlane, stamp: float,
                ground_mask: Optional[np.ndarray] = None) -> None:
-        """One scan: ``Pa`` its (preprocessed) points in the aligned-local frame, ``sensor`` the
-        sensor position there, ``plane`` GS's plane there, ``stamp`` its time, ``ground_mask`` GS's ground
-        mask of the scan at ``grow_ground`` (needed with ``grow`` and ``grow_ground > 0``)."""
-        cfg = self.cfg
-        h = plane.height(Pa) if cfg.enabled or self._visibility else None
-        # the same pass builds the seen-through test's images, which need to know which returns are ground
-        gflag = (h < self._band).astype(np.uint8) if self._visibility else None
-        self._ring.push(Pa, np.asarray(sensor).reshape(1, 3), gflag)
-        if not cfg.enabled:
-            return
-        if self._vox is not None:
-            self._vox.step(Pa, sensor, plane.as_array(), stamp, self._ring)
-        if self._delayed:
-            self._rec.append([Pa, h, ground_mask, None])
-        self._cur = (Pa, h, ground_mask)
-        self._online = None
+        """One scan: ``Pa`` its (preprocessed) points in the aligned-local frame, ``sensor`` the sensor position
+        there, ``plane`` GS's plane there, ``stamp`` its time, ``ground_mask`` GS's ground mask of the scan at
+        ``grow_ground`` (needed with ``grow`` and ``grow_ground > 0``)."""
+        self._ms.update(Pa, sensor, plane.as_array(), float(stamp), ground_mask)
 
     def online(self) -> np.ndarray:
-        """Per point of the scan :meth:`update` saw last, True where it is moving: seeded by at
-        least ``votes`` of the previous ``history`` scans (and ``vote_frac`` of the views that could
-        have seen it) or by its voxel's memory, above the ground band, grown into whole objects."""
-        if not self.cfg.enabled:
-            raise RuntimeError("online needs mos.enabled")
-        if self._cur is None:
-            raise RuntimeError("online needs an update first")
-        if self._online is None:
-            self._online = self._compute_online()
-        return self._online.copy()
-
-    def _compute_online(self) -> np.ndarray:
-        Pa, h, ground_mask = self._cur
-        votes, den = self._votes_where(Pa, self._can_seed(h), 1, self.cfg.history)
-        if self._rec and self._rec[-1][0] is Pa:
-            self._rec[-1][3] = (votes, den)     # its delayed label reuses these
-        extra = (self._voxel_seeds(self._vox.vf, self._vox.vr, self._vox.tracked)
-                 if self._vox is not None else None)
-        return self._grown(Pa, h, votes, den, ground_mask, extra)
+        """Per point of the scan :meth:`update` saw last, True where it is moving: seeded by at least ``votes``
+        of the previous ``history`` scans (and ``vote_frac`` of the views that could have seen it) or by its
+        voxel's memory, above the ground band, grown into whole objects."""
+        return self._ms.online()
 
     def delayed(self, lag: Optional[int] = None) -> Optional[np.ndarray]:
-        """Labels of the scan ``lag`` updates back (default ``delay``; 0 is the newest), in that
-        scan's own point order.  Same cue and growth as :meth:`online`, but the ``lag`` scans after
-        it vote too -- space an object has since left was seen free -- besides the ``history - 1``
-        before it.  A smaller ``lag`` is for the last scans of a sequence, which have no full
-        future.  None while fewer than ``lag + 1`` scans were updated."""
-        cfg = self.cfg
-        if not self._delayed:
-            raise RuntimeError("delayed needs mos.enabled and mos.delay > 0")
-        lag = cfg.delay if lag is None else lag
-        if not 0 <= lag <= cfg.delay:
-            raise ValueError("need 0 <= lag <= delay")
-        if lag >= len(self._rec):
-            return None
-        rec = self._rec[-1 - lag]
-        Pa, h, ground_mask, before = rec
-        can = self._can_seed(h)
-        v_after, d_after = self._votes_where(Pa, can, 0, lag)
-        if before is None:                      # online labels were not asked for this scan
-            before = rec[3] = self._votes_where(Pa, can, lag + 1, lag + cfg.history)
-        v_before, d_before = before
-        extra = None
-        if self._vox is not None:
-            ff, fh, tr, vf, vr = self._vox.after(lag)         # free observations / hits since that scan
-            extra = self._voxel_seeds(vf + ff, vr + ff + fh, tr)
-        return self._grown(Pa, h, v_after + v_before, d_after + d_before, ground_mask, extra)
-
-    # ------------------------------------------------------------------
-
-    def _votes(self, Pa: np.ndarray, skip: int, upto: int) -> Tuple[np.ndarray, np.ndarray]:
-        """Votes and the denominator ``vote_den`` names, over the ring's scans of age [skip, upto)."""
-        cfg = self.cfg
-        votes, seen, reach = self._ring.votes_seen_reach(Pa, self._margin, skip, upto)
-        return votes, (reach if cfg.vote_den == "reach" else seen)
-
-    def _can_seed(self, h: np.ndarray) -> np.ndarray:
-        """Points :meth:`_grown` can take as seeds: over the ground band and, with growth, under its
-        ceiling (it bins ``band <= h < grow_zmax`` only).  A vote anywhere else is never read."""
-        if self.cfg.grow:
-            return (h >= self._band) & (h < self.cfg.grow_zmax)
-        return ~(h < self._band)
-
-    def _votes_where(self, Pa: np.ndarray, can: np.ndarray, skip: int, upto: int
-                     ) -> Tuple[np.ndarray, np.ndarray]:
-        """:meth:`_votes` for the points ``can`` selects, zero for the rest.  Same values where
-        it matters: a point votes against the ring alone."""
-        votes = np.zeros(len(Pa), np.uint8)
-        den = np.zeros(len(Pa), np.uint8)
-        if can.any():
-            votes[can], den[can] = self._votes(Pa[can], skip, upto)
-        return votes, den
-
-    def _voxel_seeds(self, free: np.ndarray, reach: np.ndarray, tracked: np.ndarray) -> np.ndarray:
-        """The ring's vote rule on a voxel's free and reach counts, for the points whose voxel the
-        memory tracks."""
-        cfg = self.cfg
-        return tracked.astype(bool) & (free >= cfg.votes) & (free >= cfg.vote_frac * reach)
-
-    def _grown(self, Pa: np.ndarray, h: np.ndarray, votes: np.ndarray, seen: np.ndarray,
-               ground_mask: Optional[np.ndarray], extra: Optional[np.ndarray]) -> np.ndarray:
-        """Seeds from the votes (and ``extra``, the voxel memory's), then growth; ``seen`` is the
-        denominator of the vote fraction, ``ground_mask`` the ground mask that growth spares.  Shared by the
-        online and delayed labels."""
-        cfg = self.cfg
-        seed = (votes >= cfg.votes) & (votes >= cfg.vote_frac * seen)
-        if extra is not None:
-            seed |= extra
-        seed &= ~(h < self._band)
-        if not cfg.grow:
-            return seed
-        mov = grow_moving(Pa[:, :2], h, seed, self._band, self._vm, cfg.grow_zmax,
-                          cfg.grow_frac, cfg.grow_floor, cfg.grow_top, cfg.grow_min_seeds)
-        if ground_mask is not None:
-            mov &= ~ground_mask
-        return mov
+        """Labels of the scan ``lag`` updates back (default ``delay``; 0 is the newest), in that scan's own point
+        order, the ``lag`` scans after it voting too; None while fewer than ``lag + 1`` scans were updated."""
+        return self._ms.delayed(lag)

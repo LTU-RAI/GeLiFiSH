@@ -7,8 +7,11 @@
 #include <vector>
 
 #include "bind.hpp"
+#include "gelifish/common/lattice.hpp"
+#include "gelifish/config.hpp"
 #include "gelifish/mos/grow.hpp"
 #include "gelifish/mos/ring.hpp"
+#include "gelifish/mos/segmenter.hpp"
 #include "gelifish/mos/voxmem.hpp"
 
 namespace gelifish {
@@ -42,6 +45,12 @@ py::array_t<bool> grow_moving_py(const Floats& xy, const Floats& h, const Flags&
   py::array_t<bool> out(static_cast<py::ssize_t>(n));
   bool* o = out.mutable_data();
   for (std::size_t i = 0; i < n; ++i) o[i] = mov[i] != 0;
+  return out;
+}
+
+py::array_t<bool> to_bools(const std::vector<std::uint8_t>& v) {
+  py::array_t<bool> out(static_cast<py::ssize_t>(v.size()));
+  std::transform(v.begin(), v.end(), out.mutable_data(), [](std::uint8_t b) { return b != 0; });
   return out;
 }
 
@@ -140,6 +149,40 @@ void bind_mos(py::module_& m) {
           py::arg("lag"),
           "(free, hit, tracked, vf, vr) of the scan `lag` steps back: the observations its voxels "
           "have had since, and the evidence they held before it; None if not kept.");
+
+  py::class_<MovingSegmenter>(m, "MovingSegmenter")
+      .def(py::init<const MosConfig&, const GroundConfig&, const PreprocessConfig&, bool>(), py::arg("cfg"),
+           py::arg("ground"), py::arg("pre"), py::arg("visibility") = false)
+      .def(
+          "update",
+          [](MovingSegmenter& s, const Points& Pa, const Points& sensor, const Points& plane, double stamp,
+             std::optional<Flags> ground_mask) {
+            std::size_t n = 0;
+            const double* p = points_ptr(Pa, n);
+            if (sensor.size() != 3) throw std::invalid_argument("sensor must have 3 values");
+            if (plane.size() != 5) throw std::invalid_argument("plane must be (gz, gx, gy, sx, sy)");
+            const std::uint8_t* g = nullptr;
+            if (ground_mask) {
+              if (static_cast<std::size_t>(ground_mask->size()) != n)
+                throw std::invalid_argument("ground_mask must have one flag per point");
+              g = ground_mask->data();
+            }
+            const double* pl = plane.data();
+            s.update(p, n, sensor.data(), Ground{pl[0], pl[1], pl[2], pl[3], pl[4]}, stamp, g);
+          },
+          py::arg("Pa"), py::arg("sensor"), py::arg("plane"), py::arg("stamp"), py::arg("ground_mask") = py::none(),
+          "One scan (aligned-local), the sensor there, GS's plane (gz, gx, gy, sx, sy), its time, GS's ground mask.")
+      .def("online", [](MovingSegmenter& s) { return to_bools(s.online()); },
+           "Per point of the newest scan: moving, against the scans before it.")
+      .def(
+          "delayed",
+          [](MovingSegmenter& s, std::optional<int> lag) -> py::object {
+            const auto r = s.delayed(lag);
+            return r ? py::object(to_bools(*r)) : py::object(py::none());
+          },
+          py::arg("lag") = py::none(), "Labels of the scan `lag` updates back (default delay); None until it exists.")
+      .def_property_readonly("ring", &MovingSegmenter::ring, py::return_value_policy::reference_internal,
+                             "The ring of range images (the keypoint lane's seen-through test reads it).");
 }
 
 }  // namespace gelifish
