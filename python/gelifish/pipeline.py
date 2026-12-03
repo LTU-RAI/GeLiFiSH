@@ -4,7 +4,9 @@ This is the only place the lanes meet.  Per scan :meth:`Gelifish.update` preproc
 once, gives it to GS (sensor frame, no pose), carries GS's plane into the aligned-local frame with
 the scan's pose, gives scan and plane to MOS, and gives the keypoint lane the scan without what MOS
 calls moving (``keypoints.clean``) -- each lane reads only the ones before it, and the shared
-ring of range images is the one declared edge from keypoints back to MOS.
+ring of range images is the one declared edge from keypoints back to MOS.  The work is ``Pipeline``
+(``cpp/gelifish/include/gelifish/pipeline/pipeline.hpp``); :class:`Gelifish` wraps it with the lanes'
+Python classes as views of the lanes it owns.
 
 Frames.  *Sensor*: the points as the sensor delivers them.  *World*: the caller's, via ``T_ws``,
 taken as gravity-aligned (z up).  *Aligned-local*: world minus the first sensor position (the
@@ -13,15 +15,14 @@ There is no rotation anywhere: the lattice never rotates.
 """
 from __future__ import annotations
 
-import sys as _sys
-import time as _time
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from typing import Optional
 
 import numpy as np
 
+from gelifish import _core
 from gelifish._core import Config
-from gelifish.ground import GroundSegmenter
+from gelifish.ground import GroundSegmenter, LocalPlane
 from gelifish.keypoints import KeypointEstimator, KeypointReport, Keypoints
 from gelifish.mos import MovingSegmenter
 from gelifish.preprocess import preprocess as _preprocess
@@ -67,25 +68,13 @@ class Gelifish:
 
     def __init__(self, config: Optional[Config] = None) -> None:
         self.cfg = cfg = config if config is not None else Config()
-        cfg.validate()
-        kp_on = cfg.keypoints.enabled
-        see = kp_on and cfg.keypoints.see_through
-        self.ground = GroundSegmenter(cfg.ground, cfg.preprocess)
-        # The ring is MOS's cue and the seen-through test's source: it exists for either.
-        self.mos: Optional[MovingSegmenter] = (
-            MovingSegmenter(cfg.mos, cfg.ground, cfg.preprocess, visibility=see)
-            if cfg.mos.enabled or see else None)
-        self.keypoints: Optional[KeypointEstimator] = (
-            KeypointEstimator(cfg.keypoints, ring=self.mos.ring if see else None) if kp_on else None)
-        self._k = -1
-        self._origin: Optional[np.ndarray] = None   # world position of the aligned-local frame's origin
-        self._P: Optional[np.ndarray] = None        # the preprocessed scan, sensor frame
-        self._R = np.eye(3)
-        self._t = np.zeros(3)                       # sensor position, aligned-local
-        self._plane = None                          # GS's plane in the aligned-local frame
-        self.gate_events = []                       # (scan index, h rejected, h re-seeded, kept last plane)
-        self._good = None                           # GS's last plane within the gate, sensor frame
-        self._held = 0                              # scans it has been kept in a row since
+        self._p = _core.Pipeline(cfg)                   # validates
+        self.ground = GroundSegmenter._wrap(self._p.ground, cfg.ground, cfg.preprocess)
+        mos, kp = self._p.mos, self._p.keypoints
+        # The ring is MOS's cue and the seen-through test's source: MOS exists for either.
+        self.mos: Optional[MovingSegmenter] = MovingSegmenter._wrap(mos, cfg.mos) if mos is not None else None
+        self.keypoints: Optional[KeypointEstimator] = (KeypointEstimator._wrap(kp, cfg.keypoints)
+                                                       if kp is not None else None)
 
     # ------------------------------------------------------------------
 
@@ -99,77 +88,20 @@ class Gelifish:
 
     def update(self, scan: Scan) -> Report:
         """Consume one registered scan and advance every lane."""
-        t0 = _time.perf_counter()
-        cfg = self.cfg
-        self._k += 1
-        k = self._k
         P = np.asarray(scan.points, dtype=np.float64)
         if P.ndim != 2 or P.shape[1] < 3:
             raise ValueError("scan.points must have shape (N, 3)")
         T_ws = np.asarray(scan.T_ws, dtype=np.float64)
         if T_ws.shape != (4, 4):
             raise ValueError("scan.T_ws must have shape (4, 4)")
-        n_in = int(P.shape[0])
-        P = np.ascontiguousarray(P[:, :3]) if scan.preprocessed else self.preprocess(P)
-        t1 = _time.perf_counter()
-        stamp = float(scan.stamp) if scan.stamp is not None else float(k)
-        if self._origin is None:
-            self._origin = T_ws[:3, 3].copy()
+        r = self._p.update(P, T_ws, None if scan.stamp is None else float(scan.stamp), bool(scan.preprocessed))
+        kp = r.pop("keypoints")
+        return Report(**r, keypoints=None if kp is None else KeypointReport(**kp))
 
-        # GS: this scan alone, in its sensor frame.
-        self.ground.update(P, preprocessed=True)
-        # sensor -> aligned-local, one rigid transform; the plane and the scan come along.
-        R, t = T_ws[:3, :3], T_ws[:3, 3] - self._origin
-        Pa = P @ R.T + t
-        plane = self.ground.local_plane(R, t)
-        gc = cfg.ground
-        kept = ""
-        if gc.gate > 0.0 and abs((t[2] - plane.gz) - gc.h_nom) > gc.gate:
-            h0 = float(t[2] - plane.gz)
-            self.ground.reset()                         # reject; re-seed (RANSAC) on this scan
-            self.ground.update(P, preprocessed=True)
-            plane = self.ground.local_plane(R, t)
-            h1, kept = float(t[2] - plane.gz), ""
-            if abs(h1 - gc.h_nom) > gc.gate and self._good is not None:
-                if self._held < gc.hold_max:
-                    self.ground.set_plane(*self._good)  # the re-seed is off too: keep the last good plane
-                    plane = self.ground.local_plane(R, t)
-                    h1, kept = float(t[2] - plane.gz), "kept last plane"
-                    self._held += 1
-                else:
-                    kept = "cap reached"                # held hold_max scans in a row: take the re-seed
-            self.gate_events.append((k, h0, h1, kept))
-            print(f"[gelifish gate] origin {self._origin[0]:.1f} {self._origin[1]:.1f} k {k} "
-                  f"h {h0:.2f} -> {h1:.2f}{f' ({kept})' if kept else ''}", file=_sys.stderr, flush=True)
-        if gc.gate > 0.0 and abs((t[2] - plane.gz) - gc.h_nom) <= gc.gate and kept != "kept last plane":
-            self._good, self._held = self.ground.plane, 0
-        self._P, self._R, self._t, self._plane = P, R, t, plane
-        t2 = _time.perf_counter()
-
-        # MOS: takes the scan first (its ring is what the seen-through test reads, and the online
-        # labels that clean the map vote against the scans before it).
-        if self.mos is not None:
-            ground_mask = (self.ground.labels(P, cfg.mos.grow_ground)
-                  if cfg.mos.enabled and cfg.mos.grow and cfg.mos.grow_ground > 0.0 else None)
-            self.mos.update(Pa, t, plane, stamp, ground_mask)
-        t3 = _time.perf_counter()
-
-        # Keypoints: all of the scan, or without the points MOS calls moving.  The ring above keeps
-        # them: a mover is a return.
-        kp_report = None
-        if self.keypoints is not None:
-            Pm = Pa
-            if cfg.keypoints.clean:
-                mov = self.mos.online()
-                t3 = _time.perf_counter()        # MOS labels the scan when first asked: MOS's time
-                if mov.any():
-                    Pm = Pa[~mov]
-            kp_report = self.keypoints.update(Pm, t, plane, stamp, k)
-        t4 = _time.perf_counter()
-
-        return Report(scan_index=k, n_points_in=n_in, n_points_voxelized=int(P.shape[0]),
-                      ground_z=float(plane.gz), dt_ms=(t4 - t0) * 1e3, keypoints=kp_report,
-                      lanes=dict(preprocess=t1 - t0, ground=t2 - t1, mos=t3 - t2, keypoints=t4 - t3))
+    @property
+    def gate_events(self) -> list:
+        """(scan index, h rejected, h taken, kept) per firing of the sanity gate (``ground.gate``)."""
+        return self._p.gate_events
 
     # ------------------------------------------------------------------
     #  Outputs, for the scan update saw last (per point of ``scan``)
@@ -178,14 +110,12 @@ class Gelifish:
     @property
     def scan(self) -> np.ndarray:
         """The preprocessed scan of the last update, sensor frame."""
-        if self._P is None:
-            raise RuntimeError("no scan yet")
-        return self._P
+        return self._p.scan
 
     def ground_labels(self, delta: Optional[float] = None) -> np.ndarray:
         """GS: True where a point lies less than ``delta`` (``ground.delta``) above its column's
         patch, else the plane, and is not the foot of a wall."""
-        return self.ground.labels(self.scan, delta)
+        return self._p.ground_labels(delta)
 
     def ground_heights(self) -> np.ndarray:
         """Height of each point over GS's ground (what :meth:`ground_labels` thresholds)."""
@@ -193,37 +123,48 @@ class Gelifish:
 
     def moving_labels(self) -> np.ndarray:
         """MOS online: True where a point of the scan is moving."""
-        if self.mos is None or not self.cfg.mos.enabled:
-            raise RuntimeError("moving_labels needs mos.enabled")
-        return self.mos.online()
+        return self._p.moving_labels()
 
     def moving_labels_delayed(self, lag: Optional[int] = None) -> Optional[np.ndarray]:
         """MOS delayed: the labels of the scan ``lag`` updates back (default ``mos.delay``), per
         point of that scan; None until it exists.  Needs ``mos.delay > 0``."""
-        if self.mos is None or not self.cfg.mos.enabled:
-            raise RuntimeError("moving_labels_delayed needs mos.enabled")
-        return self.mos.delayed(lag)
+        return self._p.moving_labels_delayed(lag)
 
     def keypoints_world(self, persistent_only: bool = True, since: Optional[int] = None) -> Keypoints:
         """Persistent keypoints in the **world** frame, with ``T_ground``.  ``since``: leave out
         the tracks retired before that scan (:meth:`KeypointEstimator.keypoints`)."""
-        if self.keypoints is None:
-            raise RuntimeError("keypoints_world needs keypoints.enabled")
-        kp = self.keypoints.keypoints(persistent_only, since=since)
-        if self._origin is None:
-            return replace(kp, T_ground=np.eye(4))
-        return replace(kp, p=kp.p + self._origin, T_ground=self.T_ground())
+        kp = self._p.keypoints_world(persistent_only, None if since is None else int(since))
+        return Keypoints(**kp, T_ground=self.T_ground())
 
     # ------------------------------------------------------------------
     #  Frames and drawing helpers
     # ------------------------------------------------------------------
 
+    @property
+    def _origin(self) -> Optional[np.ndarray]:
+        """World position of the aligned-local frame's origin (None before the first scan)."""
+        return self._p.origin
+
+    @property
+    def _P(self) -> np.ndarray:
+        return self._p.scan
+
+    @property
+    def _R(self) -> np.ndarray:
+        return self._p.R
+
+    @property
+    def _t(self) -> np.ndarray:
+        return self._p.t
+
+    @property
+    def _plane(self):
+        """GS's plane in the aligned-local frame (None before the first scan)."""
+        return None if self._p.origin is None else LocalPlane(*self._p.plane)
+
     def T_ground(self) -> np.ndarray:
         """(4, 4) world -> gravity-aligned frame with the local ground at z = 0."""
-        T = np.eye(4)
-        if self._origin is not None:
-            T[:3, 3] = -self._origin - np.array([0.0, 0.0, self._plane.gz])
-        return T
+        return self._p.T_ground()
 
     def to_world(self, local: np.ndarray) -> np.ndarray:
         """Aligned-local -> world, for arrays of shape (..., 3)."""

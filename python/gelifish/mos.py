@@ -63,6 +63,13 @@ class MovingSegmenter:
         self._ms = _core.MovingSegmenter(self.cfg, ground if ground is not None else GroundConfig(),
                                          pre if pre is not None else PreprocessConfig(), visibility)
 
+    @classmethod
+    def _wrap(cls, core, cfg: MosConfig) -> "MovingSegmenter":
+        """A view of a segmenter the C++ pipeline owns (``gelifish.Gelifish.mos``)."""
+        self = cls.__new__(cls)
+        self.cfg, self._ms = cfg, core
+        return self
+
     @property
     def ring(self):
         """The ring of range images (what the keypoint lane's seen-through test reads)."""

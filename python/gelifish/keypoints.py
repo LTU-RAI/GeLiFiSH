@@ -40,7 +40,6 @@ aligned-local frame).
 """
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass, field
 from enum import IntEnum
 from typing import Optional
@@ -122,6 +121,13 @@ class KeypointEstimator:
                 raise ValueError("keypoints.see_through needs the moving-object lane's ring")
             self._est.attach_ring(ring)
 
+    @classmethod
+    def _wrap(cls, core, cfg: KeypointConfig) -> "KeypointEstimator":
+        """A view of an estimator the C++ pipeline owns (``gelifish.Gelifish.keypoints``)."""
+        self = cls.__new__(cls)
+        self.cfg, self._est = cfg, core
+        return self
+
     # ------------------------------------------------------------------
 
     def update(self, Pa: np.ndarray, sensor: np.ndarray, plane: LocalPlane, stamp: float,
@@ -129,56 +135,8 @@ class KeypointEstimator:
         """One scan: ``Pa`` its points in the aligned-local frame (the map takes what it is given,
         the pipeline drops the movers first), ``sensor`` the sensor position there, ``plane`` GS's
         plane there, ``stamp`` its time and ``k`` its index.  If ``see_through``, the ring must
-        already hold this scan."""
-        cfg, est = self.cfg, self._est
-        g = dict(gz=float(plane.gz), gx=float(plane.gx), gy=float(plane.gy),
-                 sx=float(plane.sx), sy=float(plane.sy))
-        sx, sy, sz = float(sensor[0]), float(sensor[1]), float(sensor[2])
-
-        # The scan as the map takes it: the points inside the local window, one per buffer voxel
-        # with the number of input points merged into it.  The dedup is transient; its keys are
-        # packed relative to the sensor voxel purely to keep the indices inside 21 bits.
-        inside = _core.in_roi(Pa, xy_max=cfg.xy_max, z_min=cfg.z_min, z_max=cfg.z_max, **g)
-        Pv, pv_cnt, _ = _core.voxel_stats(
-            Pa[inside], cfg.voxel(),
-            np.floor(np.asarray(sensor, dtype=np.float64) / cfg.voxel()).astype(np.int64))
-
-        est.set_ground(g["gz"], g["gx"], g["gy"])
-        est.set_sensor(sx, sy, sz)
-        n_marg, n_rej = est.accumulate(Pv, pv_cnt, int(k))
-
-        # The fixed world lattice, windowed around the sensor: the cells are absolute and never
-        # shift under a track.  Square even though the ROI is a circle (the dense image extent).
-        ix0 = int(math.floor((sx - cfg.xy_max) / cfg.cell_size))
-        iy0 = int(math.floor((sy - cfg.xy_max) / cfg.cell_size))
-        W = H = int(math.ceil(2.0 * cfg.xy_max / cfg.cell_size)) + 2
-        buf = est.buffer_xyz
-        keys, count, zmin, zmax, csx, csy, csz, spread = _core.cell_table(
-            buf, z_min=cfg.z_min, z_max=cfg.z_max, N_h=cfg.N_h, cell_size=cfg.cell_size,
-            ix0=ix0, iy0=iy0, W=W, H=H, **g)
-
-        est.set_lattice(ix0, iy0, W, H)
-        est.set_stamp(float(stamp))
-        cov = est.novel_counts(Pv, keys, count)
-        d_p, d_slice, d_cell, d_score, _, d_novel, d_sup, d_nsup = est.detect(
-            keys, count, zmin, zmax, csx, csy, csz, cov, spread)
-        n_matched, n_spawned, n_missed, n_active = est.associate_and_update(
-            d_p, d_slice, d_cell, d_score, d_novel, d_sup, d_nsup, keys, cov, int(k))
-        n_dropped = est.prune(int(k))
-        est.refresh_shapes()
-
-        return KeypointReport(
-            n_buffer_points=int(buf.shape[0]),
-            n_buffer_scans=int(est.n_buffer_scans),
-            n_scans_marginalized=int(n_marg),
-            n_detections=int(d_p.shape[0]),
-            n_novel_detections=int(d_novel.sum()),
-            n_matched=n_matched, n_spawned=n_spawned, n_missed=n_missed, n_active=n_active,
-            n_dropped=n_dropped,
-            n_tracks=int(est.n_live + est.n_retired),
-            n_persistent=int(est.n_persistent),
-            n_buffer_rejected=int(n_rej),
-        )
+        already hold this scan.  The work is ``Estimator::update`` (``keypoints/estimator.hpp``)."""
+        return KeypointReport(**self._est.update(Pa, sensor, plane.as_array(), float(stamp), int(k)))
 
     # ------------------------------------------------------------------
 
@@ -187,51 +145,25 @@ class KeypointEstimator:
         return int(self._est.n_live + self._est.n_retired)
 
     def track_arrays(self) -> dict:
-        """Every track's state as arrays: ``mu``, ``Sigma_support``, ``state``, ``logodds``,
-        ``Sigma_shape``, ``shape_ok`` and the counters, in the estimator's chain order (live then
-        retired).  ``alive`` is True for the tracks still inside the local window, which the
-        estimator re-examines every scan, False for the retired ones it has finished with."""
+        """Every track's state as arrays: ``mu``, ``Sigma_pos``, ``Sigma_support``, ``state``,
+        ``logodds``, ``Sigma_shape``, ``shape_ok`` and the counters, in the estimator's chain order
+        (live then retired).  ``alive`` is True for the tracks still inside the local window, which
+        the estimator re-examines every scan, False for the retired ones it has finished with."""
         s = self._est.snapshot()
         alive = np.zeros(len(s["id"]), dtype=bool)
         alive[: int(self._est.n_live)] = True
         s["alive"] = alive
-        s["Sigma_pos"] = self.sigma_pos(s["M2"], s["n_novel"])
         return s
-
-    def sigma_pos(self, M2: np.ndarray, n_novel: np.ndarray) -> np.ndarray:
-        """(K, 3, 3) covariance of the mean of the novel detections: the standard error
-        ``(Psi + M2) / n^2``, ``M2`` the scatter of the detections about their mean and ``Psi`` the
-        covariance of a position known only to its cell and slice, one prior detection (so that
-        it is defined from the first hit)."""
-        c = self.cfg
-        psi = np.diag([c.cell_size ** 2] * 2 + [((c.z_max - c.z_min) / c.N_h) ** 2]) / 12.0
-        n = np.maximum(np.asarray(n_novel, dtype=np.float64), 1.0)
-        return (psi[None] + np.asarray(M2)) / (n * n)[:, None, None]
 
     def keypoints(self, persistent_only: bool = True, since: Optional[int] = None) -> Keypoints:
         """The persistent tracks (every track with ``persistent_only=False``), chain order.
         ``since``: without the tracks retired before scan ``since`` -- their ``last_scan`` is
         earlier still, so a ``last_scan >= since`` filter after it keeps exactly what it would
-        have kept, while the cost stays with the recent tracks rather than the whole map."""
-        s = self._est.snapshot() if since is None else self._est.snapshot_since(int(since))
-        mask = (s["state"] == int(KeypointState.PERSISTENT)
-                if persistent_only else np.ones(int(s["id"].size), dtype=bool))
-        # Trust the shape only when the neighbourhood was accepted and actually held points.
-        shape_ok = s["shape_ok"][mask].astype(bool) & (s["n_shape"][mask] > 0)
-        return Keypoints(
-            p=s["mu"][mask],
-            Sigma_pos=self.sigma_pos(s["M2"][mask], s["n_novel"][mask]),
-            Sigma_shape=s["Sigma_shape"][mask],
-            ids=s["id"][mask].astype(np.int64),
-            t_ref=s["t_ref"][mask].astype(np.float64),
-            shape_ok=shape_ok,
-            last_scan=s["last_scan"][mask].astype(np.int64),
-            Sigma_support=s["Sigma_support"][mask],
-            logodds=s["logodds"][mask],
-            n_novel=s["n_novel"][mask].astype(np.int64),
-            n_miss=s["n_miss"][mask].astype(np.int64),
-            n_flicker=s["n_flicker"][mask].astype(np.int64),
-        )
+        have kept, while the cost stays with the recent tracks rather than the whole map.
+        ``Sigma_pos`` is the standard error of the mean of the novel detections
+        (``Estimator::sigma_pos``); ``shape_ok`` trusts the shape only when its neighbourhood was
+        accepted and held points."""
+        return Keypoints(**self._est.keypoints(persistent_only, None if since is None else int(since)))
 
     def buffer(self, stride: int = 1) -> np.ndarray:
         """The accumulation buffer (the cloud the detector runs on), aligned-local frame."""

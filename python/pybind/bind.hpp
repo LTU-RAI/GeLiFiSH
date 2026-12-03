@@ -24,10 +24,18 @@ inline const double* points_ptr(const Points& xyz, std::size_t& n) {
   return static_cast<const double*>(info.ptr);
 }
 
+struct KeypointReport;
+struct Keypoints;
+
+// The keypoint lane's report and keypoints as dicts (bind_keypoints.cpp); the pipeline's binding reuses them.
+py::dict report_dict(const KeypointReport& r);
+py::dict keypoints_dict(const Keypoints& K);
+
 void bind_config(py::module_& m);
 void bind_preprocess(py::module_& m);
 void bind_ground(py::module_& m);
 void bind_mos(py::module_& m);
 void bind_keypoints(py::module_& m);
+void bind_pipeline(py::module_& m);
 
 }  // namespace gelifish

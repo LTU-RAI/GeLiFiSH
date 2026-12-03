@@ -82,9 +82,10 @@ py::tuple cell_table_py(const Points& Q, double gz, double gx, double gy, double
 }
 
 // Every track field as a dict of numpy arrays, live tracks then the retired
-// ones from index `r0` on.
-py::dict tracks_to_dict(const std::vector<Keypoint>& live, const std::vector<Keypoint>& retired,
-                        std::size_t r0 = 0) {
+// ones from index `r0` on, with Sigma_pos (Estimator::sigma_pos).
+py::dict tracks_to_dict(const Estimator& e, std::size_t r0 = 0) {
+  const std::vector<Keypoint>& live = e.tracks();
+  const std::vector<Keypoint>& retired = e.retired();
   r0 = std::min(r0, retired.size());
   const auto N = static_cast<py::ssize_t>(live.size() + retired.size() - r0);
   py::array_t<std::int64_t> id(N), slice_id(N), state(N), n_novel(N), n_seen(N), n_miss(N),
@@ -97,6 +98,7 @@ py::dict tracks_to_dict(const std::vector<Keypoint>& live, const std::vector<Key
   py::array_t<double> M2(std::vector<py::ssize_t>{N, 3, 3});
   py::array_t<double> Sigma_support(std::vector<py::ssize_t>{N, 3, 3});
   py::array_t<double> Sigma_shape(std::vector<py::ssize_t>{N, 3, 3});
+  py::array_t<double> Sigma_pos(std::vector<py::ssize_t>{N, 3, 3});
 
   auto* p_id = id.mutable_data(); auto* p_sl = slice_id.mutable_data();
   auto* p_st = state.mutable_data(); auto* p_nn = n_novel.mutable_data();
@@ -114,6 +116,7 @@ py::dict tracks_to_dict(const std::vector<Keypoint>& live, const std::vector<Key
   auto* p_M2 = M2.mutable_data();
   auto* p_Ssu = Sigma_support.mutable_data();
   auto* p_Ssh = Sigma_shape.mutable_data();
+  auto* p_Spo = Sigma_pos.mutable_data();
 
   std::size_t i = 0;
   auto put = [&](const Keypoint& t) {
@@ -134,6 +137,8 @@ py::dict tracks_to_dict(const std::vector<Keypoint>& live, const std::vector<Key
       p_Ssu[9 * i + a] = t.Sigma_support[a];
       p_Ssh[9 * i + a] = t.Sigma_shape[a];
     }
+    const auto S = e.sigma_pos(t);
+    std::copy(S.begin(), S.end(), p_Spo + 9 * i);
     ++i;
   };
   for (const auto& t : live) put(t);
@@ -152,10 +157,47 @@ py::dict tracks_to_dict(const std::vector<Keypoint>& live, const std::vector<Key
   d["St"] = St; d["t_ref"] = t_ref;
   d["S1"] = S1; d["M2"] = M2;
   d["Sigma_shape"] = Sigma_shape; d["n_shape"] = n_shape; d["shape_ok"] = shape_ok;
+  d["Sigma_pos"] = Sigma_pos;
   return d;
 }
 
 }  // namespace
+
+py::dict report_dict(const KeypointReport& r) {
+  py::dict d;
+  d["n_buffer_points"] = r.n_buffer_points; d["n_buffer_scans"] = r.n_buffer_scans;
+  d["n_scans_marginalized"] = r.n_scans_marginalized; d["n_detections"] = r.n_detections;
+  d["n_novel_detections"] = r.n_novel_detections; d["n_matched"] = r.n_matched;
+  d["n_spawned"] = r.n_spawned; d["n_missed"] = r.n_missed; d["n_active"] = r.n_active;
+  d["n_dropped"] = r.n_dropped; d["n_tracks"] = r.n_tracks; d["n_persistent"] = r.n_persistent;
+  d["n_buffer_rejected"] = r.n_buffer_rejected;
+  return d;
+}
+
+py::dict keypoints_dict(const Keypoints& K) {
+  const auto n = static_cast<py::ssize_t>(K.size());
+  auto rows = [](const std::vector<double>& v, std::vector<py::ssize_t> shape) {
+    py::array_t<double> a(shape);
+    std::copy(v.begin(), v.end(), a.mutable_data());
+    return a;
+  };
+  py::array_t<bool> ok(n);
+  std::transform(K.shape_ok.begin(), K.shape_ok.end(), ok.mutable_data(), [](std::uint8_t b) { return b != 0; });
+  py::dict d;
+  d["p"] = rows(K.p, {n, 3});
+  d["Sigma_pos"] = rows(K.Sigma_pos, {n, 3, 3});
+  d["Sigma_shape"] = rows(K.Sigma_shape, {n, 3, 3});
+  d["ids"] = to_array(K.ids);
+  d["t_ref"] = to_array(K.t_ref);
+  d["shape_ok"] = ok;
+  d["last_scan"] = to_array(K.last_scan);
+  d["Sigma_support"] = rows(K.Sigma_support, {n, 3, 3});
+  d["logodds"] = to_array(K.logodds);
+  d["n_novel"] = to_array(K.n_novel);
+  d["n_miss"] = to_array(K.n_miss);
+  d["n_flicker"] = to_array(K.n_flicker);
+  return d;
+}
 
 void bind_keypoints(py::module_& m) {
   m.def("voxel_stats", &voxel_stats, py::arg("xyz"), py::arg("voxel"),
@@ -288,15 +330,37 @@ void bind_keypoints(py::module_& m) {
                                return static_cast<std::int64_t>(e.retired().size());
                              })
       .def("snapshot",
-           [](const Estimator& e) { return tracks_to_dict(e.tracks(), e.retired()); },
+           [](const Estimator& e) { return tracks_to_dict(e); },
            "Every track field as a dict of arrays (live then retired).")
       .def("snapshot_since",
            [](const Estimator& e, std::int64_t k0) {
-             return tracks_to_dict(e.tracks(), e.retired(), e.retired_from(k0));
+             return tracks_to_dict(e, e.retired_from(k0));
            },
            py::arg("k0"),
            "snapshot() without the tracks retired before scan k0 (their last_scan is before k0 too): "
-           "live then retired, in snapshot()'s order.");
+           "live then retired, in snapshot()'s order.")
+      .def(
+          "update",
+          [](Estimator& e, const Points& Pa, const Points& sensor, const Points& plane, double stamp,
+             std::int64_t k) {
+            std::size_t n = 0;
+            const double* p = points_ptr(Pa, n);
+            if (sensor.size() != 3) throw std::invalid_argument("sensor must have 3 values");
+            if (plane.size() != 5) throw std::invalid_argument("plane must be (gz, gx, gy, sx, sy)");
+            const double* pl = plane.data();
+            return report_dict(e.update(p, n, sensor.data(), Ground{pl[0], pl[1], pl[2], pl[3], pl[4]}, stamp, k));
+          },
+          py::arg("Pa"), py::arg("sensor"), py::arg("plane"), py::arg("stamp"), py::arg("k"),
+          "One scan through the lane (aligned-local points, the sensor, GS's plane (gz, gx, gy, sx, sy), its time "
+          "and index); the KeypointReport fields as a dict.")
+      .def(
+          "keypoints",
+          [](const Estimator& e, bool persistent_only, std::optional<std::int64_t> since) {
+            return keypoints_dict(e.keypoints(persistent_only, since));
+          },
+          py::arg("persistent_only") = true, py::arg("since") = py::none(),
+          "The persistent tracks (every track with persistent_only false), chain order, as the Keypoints fields; "
+          "since: without the tracks retired before that scan.");
 }
 
 }  // namespace gelifish

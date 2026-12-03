@@ -12,4 +12,5 @@ PYBIND11_MODULE(_core, m) {
   gelifish::bind_ground(m);
   gelifish::bind_mos(m);
   gelifish::bind_keypoints(m);
+  gelifish::bind_pipeline(m);            // last: it hands out the lane classes above
 }

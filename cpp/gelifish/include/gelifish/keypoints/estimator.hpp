@@ -13,6 +13,8 @@
 #include <cstdint>
 #include <cstring>
 #include <limits>
+#include <memory>
+#include <optional>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -22,6 +24,7 @@
 #include "gelifish/mos/ring.hpp"
 #include "gelifish/common/rangebin.hpp"
 #include "gelifish/common/voxel.hpp"
+#include "gelifish/keypoints/window.hpp"
 
 namespace gelifish {
 
@@ -399,8 +402,27 @@ struct Detections {
   std::size_t size() const { return slice_id.size(); }
 };
 
-// The estimator.  Owns the accumulation buffer and the tracks; ground (GS's
-// plane), sensor, lattice and stamp are pushed in each scan.
+// Per-scan diagnostics of `Estimator::update`.
+struct KeypointReport {
+  std::int64_t n_buffer_points = 0, n_buffer_scans = 0, n_scans_marginalized = 0;
+  std::int64_t n_detections = 0, n_novel_detections = 0;
+  std::int64_t n_matched = 0, n_spawned = 0, n_missed = 0, n_active = 0, n_dropped = 0;
+  std::int64_t n_tracks = 0, n_persistent = 0;
+  std::int64_t n_buffer_rejected = 0;   // new points landing in occupied voxels
+};
+
+// Keypoints as flat arrays, in the estimator's chain order (live tracks, then retired ones), in the frame of the
+// points the estimator was given: p (K, 3); the covariances (K, 9) row-major 3x3.
+struct Keypoints {
+  std::vector<double> p, Sigma_pos, Sigma_shape, Sigma_support;
+  std::vector<std::int64_t> ids, last_scan, n_novel, n_miss, n_flicker;
+  std::vector<double> t_ref, logodds;
+  std::vector<std::uint8_t> shape_ok;   // Sigma_shape from an accepted neighbourhood that held points
+  std::size_t size() const { return ids.size(); }
+};
+
+// The estimator.  Owns the accumulation buffer and the tracks; update() takes a
+// scan through the whole keypoint lane (the primitives it sequences stay public).
 class Estimator {
  public:
   explicit Estimator(const EstimatorParams& cfg) : cfg_(cfg) {}
@@ -752,6 +774,114 @@ class Estimator {
         std::lower_bound(retired_at_.begin(), retired_at_.end(), k0) - retired_at_.begin());
   }
   std::int64_t n_persistent() const { return n_persistent_; }
+
+  // One scan through the whole lane: `Pa` its points in the aligned-local frame, (n, 3) row-major (the map takes
+  // what it is given; the pipeline drops the movers first), `sensor` the sensor position there, `plane` GS's plane
+  // there, `stamp` its time and `k` its index.  With see_through the attached ring must already hold this scan.
+  KeypointReport update(const double* Pa, std::size_t n, const double sensor[3], const Ground& plane, double stamp,
+                        std::int64_t k) {
+    // The scan as the map takes it: the points inside the local window, one per buffer voxel with the number of
+    // input points merged into it.  The dedup is transient; its keys are packed relative to the sensor voxel purely
+    // to keep the indices inside 21 bits.
+    const auto inside = in_roi(Pa, n, plane, cfg_.xy_max, cfg_.z_min, cfg_.z_max);
+    std::vector<double> Q;
+    Q.reserve(3 * n);
+    for (std::size_t i = 0; i < n; ++i) {
+      if (inside[i]) Q.insert(Q.end(), Pa + 3 * i, Pa + 3 * i + 3);
+    }
+    const double v = cfg_.buffer_voxel;
+    const std::int64_t origin[3] = {static_cast<std::int64_t>(std::floor(sensor[0] / v)),
+                                    static_cast<std::int64_t>(std::floor(sensor[1] / v)),
+                                    static_cast<std::int64_t>(std::floor(sensor[2] / v))};
+    std::vector<double> Pv;
+    std::vector<std::int64_t> pv_cnt, pv_key;
+    voxel_centroids(Q.data(), Q.size() / 3, v, origin, Pv, pv_cnt, pv_key);
+    const std::size_t nv = Pv.size() / 3;
+
+    set_ground(plane.gz, plane.gx, plane.gy);
+    set_sensor(sensor[0], sensor[1], sensor[2]);
+    const auto [n_marg, n_rej] = accumulate(Pv.data(), nv, pv_cnt.data(), k);
+
+    // The fixed world lattice, windowed around the sensor: the cells are absolute and never shift under a track.
+    // Square even though the ROI is a circle (the dense image extent).
+    const auto ix0 = static_cast<std::int64_t>(std::floor((sensor[0] - cfg_.xy_max) / cfg_.cell_size));
+    const auto iy0 = static_cast<std::int64_t>(std::floor((sensor[1] - cfg_.xy_max) / cfg_.cell_size));
+    const auto W = static_cast<std::int64_t>(std::ceil(2.0 * cfg_.xy_max / cfg_.cell_size)) + 2;
+    const CellTable t = cell_table(buf_.xyz.data(), buf_.size(), plane,
+                                   Lattice{cfg_.z_min, cfg_.z_max, cfg_.cell_size, cfg_.N_h, ix0, iy0, W, W});
+    const std::size_t C = t.keys.size();
+
+    set_lattice(ix0, iy0, W, W);
+    set_stamp(stamp);
+    const auto cov = novel_counts(Pv.data(), nv, t.keys.data(), t.count.data(), C);
+    const Detections d = detect(t.keys.data(), t.count.data(), t.zmin.data(), t.zmax.data(), t.sx.data(),
+                                t.sy.data(), t.sz.data(), cov.data(), t.spread.data(), C);
+    const std::size_t D = d.size();
+    std::unique_ptr<bool[]> novel(new bool[D == 0 ? 1 : D]);
+    std::int64_t n_novel = 0;
+    for (std::size_t i = 0; i < D; ++i) {
+      novel[i] = d.novel[i] != 0;
+      n_novel += novel[i];
+    }
+    const auto r = associate_and_update(d.p.data(), d.slice_id.data(), d.cell.data(), d.score.data(), novel.get(),
+                                        d.support.data(), d.support_n.data(), D, t.keys.data(), cov.data(), C, k);
+    const std::int64_t n_dropped = prune(k);
+    refresh_shapes();
+
+    KeypointReport rep;
+    rep.n_buffer_points = static_cast<std::int64_t>(buf_.size());
+    rep.n_buffer_scans = static_cast<std::int64_t>(buf_.sid_uniq.size());
+    rep.n_scans_marginalized = n_marg;
+    rep.n_detections = static_cast<std::int64_t>(D);
+    rep.n_novel_detections = n_novel;
+    rep.n_matched = r[0];
+    rep.n_spawned = r[1];
+    rep.n_missed = r[2];
+    rep.n_active = r[3];
+    rep.n_dropped = n_dropped;
+    rep.n_tracks = static_cast<std::int64_t>(tracks_.size() + retired_.size());
+    rep.n_persistent = n_persistent_;
+    rep.n_buffer_rejected = n_rej;
+    return rep;
+  }
+
+  // Covariance of the mean of a track's novel detections (row-major 3x3): the standard error (Psi + M2) / n^2,
+  // M2 the scatter of the detections about their mean and Psi = diag(c^2, c^2, dz^2) / 12 the covariance of a
+  // position known only to its cell and slice, one prior detection (so it is defined from the first hit).
+  std::array<double, 9> sigma_pos(const Keypoint& t) const {
+    const double c2 = std::pow(cfg_.cell_size, 2.0) / 12.0;
+    const double dz2 = std::pow((cfg_.z_max - cfg_.z_min) / static_cast<double>(cfg_.N_h), 2.0) / 12.0;
+    const double psi[9] = {c2, 0.0, 0.0, 0.0, c2, 0.0, 0.0, 0.0, dz2};
+    const double m = std::max(static_cast<double>(t.n_novel), 1.0);
+    std::array<double, 9> out;
+    for (int a = 0; a < 9; ++a) out[a] = (psi[a] + t.M2[a]) / (m * m);
+    return out;
+  }
+
+  // The persistent tracks (every track with persistent_only false), chain order.  `since`: without the tracks
+  // retired before that scan (their last_scan is earlier still), so the cost stays with the recent tracks.
+  Keypoints keypoints(bool persistent_only = true, std::optional<std::int64_t> since = std::nullopt) const {
+    Keypoints out;
+    auto put = [&](const Keypoint& t) {
+      if (persistent_only && t.state != KpState::kPersistent) return;
+      const auto S = sigma_pos(t);
+      out.p.insert(out.p.end(), t.mu, t.mu + 3);
+      out.Sigma_pos.insert(out.Sigma_pos.end(), S.begin(), S.end());
+      out.Sigma_shape.insert(out.Sigma_shape.end(), t.Sigma_shape, t.Sigma_shape + 9);
+      out.Sigma_support.insert(out.Sigma_support.end(), t.Sigma_support, t.Sigma_support + 9);
+      out.ids.push_back(t.id);
+      out.t_ref.push_back(t.n_novel ? t.St / static_cast<double>(t.n_novel) : t.first_stamp);
+      out.shape_ok.push_back(t.shape_ok && t.n_shape > 0);
+      out.last_scan.push_back(t.last_scan);
+      out.logodds.push_back(t.logodds);
+      out.n_novel.push_back(t.n_novel);
+      out.n_miss.push_back(t.n_miss);
+      out.n_flicker.push_back(t.n_flicker);
+    };
+    for (const auto& t : tracks_) put(t);
+    for (std::size_t r = since ? retired_from(*since) : 0; r < retired_.size(); ++r) put(retired_[r]);
+    return out;
+  }
 
  private:
   // The ground plane as the detector sees it: the scan's plane in the local

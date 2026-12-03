@@ -167,16 +167,17 @@ registration on HeLiPR, and the runtime per scan. How to run them: [eval/README.
 | `config/gelifish.yaml` | the defaults, one section per lane |
 | `cpp/gelifish/include/gelifish/config.hpp` | every lane's config struct: fields, defaults, validation |
 | `cpp/gelifish/include/gelifish/preprocess/` | crop + voxelization |
+| `cpp/gelifish/include/gelifish/pipeline/` | `Pipeline`: the lanes chained per scan, frames, origin, sanity gate, lane timing |
 | `cpp/gelifish/include/gelifish/common/` | voxel packing, lattice, range-image bin (shared) |
 | `cpp/gelifish/include/gelifish/ground/` | GS segmenter, RANSAC seed plane |
 | `cpp/gelifish/include/gelifish/mos/` | range-image ring, voxel memory, region growing, the segmenter (seeds, online and delayed labels) |
-| `cpp/gelifish/include/gelifish/keypoints/` | map, detector, tracks, per-scan window (ROI, cell table) |
-| `python/pybind/` | one pybind11 module (`gelifish._core`): the config structs, preprocessing, then a binding file per lane |
+| `cpp/gelifish/include/gelifish/keypoints/` | map, detector, tracks, per-scan window (ROI, cell table), the per-scan update, `Sigma_pos`, keypoints |
+| `python/pybind/` | one pybind11 module (`gelifish._core`): the config structs, preprocessing, a binding file per lane, the pipeline |
 | `python/gelifish/preprocess.py` | `keep`, `crop`, `voxelize`, `preprocess` (wrappers) |
 | `python/gelifish/ground.py` | `GroundSegmenter`, `LocalPlane` |
 | `python/gelifish/mos.py` | `MovingSegmenter` (wrapper), `grow_moving` |
-| `python/gelifish/keypoints.py` | `KeypointEstimator`, `Keypoints`, `KeypointState` |
-| `python/gelifish/pipeline.py` | `Scan`, `Report`, `Gelifish`: frames, the chain, outputs |
+| `python/gelifish/keypoints.py` | `KeypointEstimator` (wrapper), `Keypoints`, `KeypointReport`, `KeypointState` |
+| `python/gelifish/pipeline.py` | `Scan`, `Report`, `Gelifish` (wrapper of `Pipeline`, the lanes as views), `ground_patch_world` |
 | `python/gelifish/config.py` | yaml <-> `Config`, `--config` / `--set` |
 | `python/gelifish/io.py` | SemanticKITTI-layout and HeLiPR reader |
 | `python/gelifish/viz.py` | live viewer |

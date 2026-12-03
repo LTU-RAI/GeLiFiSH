@@ -58,6 +58,13 @@ class GroundSegmenter:
         self.pre = pre if pre is not None else PreprocessConfig()
         self._gs = _core.GroundSegmenter(self.cfg, self.pre)   # validates both
 
+    @classmethod
+    def _wrap(cls, core, cfg: GroundConfig, pre: PreprocessConfig) -> "GroundSegmenter":
+        """A view of a segmenter the C++ pipeline owns (``gelifish.Gelifish.ground``)."""
+        self = cls.__new__(cls)
+        self.cfg, self.pre, self._gs = cfg, pre, core
+        return self
+
     @staticmethod
     def _xyz(points: np.ndarray) -> np.ndarray:
         return np.ascontiguousarray(np.asarray(points)[:, :3], dtype=np.float64)
