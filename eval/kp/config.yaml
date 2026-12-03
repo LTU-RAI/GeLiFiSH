@@ -1,0 +1,82 @@
+# Keypoint repeatability (chance-corrected kappa) of GeLiFiSH KP on HeLiPR, and keypoint-only registration, as in
+# the paper.
+#
+#   python eval/kp/run.py [--config eval/kp/config.yaml] [--keyframes K] [--n-scans N] [--routes Roundabout01 ...]
+#                         [--sensors Ouster ...] [--work eval/out/kp_work] [--out eval/out/kp/results.json]
+#   python eval/kp/register.py --work eval/out/kp_work/<setup> [--out eval/out/kp/register.json]
+#
+# <setup> is a hash of the protocol (preprocess, window, pairs, metric, the sensors); run.py prints it.  Dataset root:
+# the environment variable GELIFISH_HELIPR.  The timings are per window, the method's own work alone.
+
+run:
+  cores: all             # CPUs the driver runs on, one process per CPU, each on its own part of the windows (e.g.
+                         # "0,2,4"; all = every CPU this process may use).  One CPU per physical core, of one kind,
+                         # keeps the ms/window comparable
+  stage_workers: 8       # processes building the windows
+  stage_dir: /dev/shm/gelifish_eval   # a chunk's windows (up to ~15 GB) and the keypoints: RAM, not the disk
+  retries: 1             # a driver that exits non-zero is run again this many times
+
+# The scan every window is made of, in the sensor frame: crop, then one centroid per voxel.  As the GS and MOS
+# evaluations.
+preprocess:
+  min_range: 3.0         # m, horizontal distance: the car's body and its near returns
+  max_range: 80.0        # m, horizontal distance
+  voxel: 0.1             # m, 0 = no voxelization
+
+# The window of keyframe scan k: scan k and the following scans, accumulated in k's frame and
+# voxelized again.  Keyframes: K per route on the reference sensor's earlier session, one drawn at random
+# from each of K pieces of equal path length.
+window:
+  N_scans: 10            # scans per window; 1 = a single scan
+  scale: {Avia: 2, Velodyne: 2}   # these sensors' windows take N_scans x this: sparse, N_scans of them hold too few points
+  K: 500                 # keyframes per route
+  seed: 0                # the keyframe draw (with the route's name)
+  min_step: 0.1          # m: a scan that moved less than this from the last one kept is skipped
+
+# Two groups of pairs per keyframe and later-session sensor.  Distance bands (XY, GT poses): name: [target, lo, hi]
+# metres; the later scan nearest the target inside [lo, hi), among those heading within band_yaw degrees of the
+# keyframe (a band is a translation, not the other lane driven the other way).  Heading bins: name: [lo, hi)
+# degrees of heading difference; the later scan nearest in XY within reach metres.  The two middle bins are wide:
+# HeLiPR's sessions have few revisits between 30 and 150 deg.
+pairs:
+  bands: {"1m": [1.0, 0.0, 2.0], "3m": [3.0, 2.0, 4.0], "5m": [5.0, 4.0, 6.0], "10m": [10, 9.0, 11.0]}   # target at the middle
+  band_yaw: 10.0
+  yaw:
+    reach: 5.0
+    bins: {"<30deg": [0, 30], "30-90deg": [30, 90], "90-150deg": [90, 150], ">150deg": [150, 181]}
+
+# Chance-corrected repeatability kappa (protocols.py): one-to-one matches / min(nX, nY), against the same for
+# random points at the same counts.  eps: the distance(s) [m] under which two keypoints match; gate: the overlap
+# crop, after extraction: a keypoint counts only where the other window has a point within this distance [m];
+# voxel: the cell [m] of the cloud the random points are drawn from (one point per cell); seed: their draws.
+# nms: every method's keypoints are thinned first, a keypoint within this distance [m] of a higher-scored one dropped.
+metric:
+  eps: [1.0]
+  gate: 1.0
+  nms: 0.5
+  voxel: 0.5
+  seed: 0
+
+# Keypoint-only registration (register.py, after run.py): the keypoints alone, no descriptor, from the identity.
+# Pairs: the bands in groups, every later-session sensor.  ICP: mutual nearest neighbours within each gate [m] in
+# turn, iters point-to-point steps per gate; the first gate reaches past the 5 m band.  success: RTE [m], RRE [deg].
+# Not part of the setup hash.
+register:
+  groups: [1m, 3m, 5m, 10m]
+  gates: [12.0, 8.0, 5.0, 3.0, 2.0, 1.0, 0.5]
+  iters: 8
+  success: [0.5, 2.0]
+
+# set: GeLiFiSH config overrides (SECTION.KEY: value) on top of its defaults, e.g. {ground.gate: 0}.  GeLiFiSH KP
+# takes the window's scans one by one, not the merged window.
+methods:
+  gelifish: {set: {}}
+
+# HeLiPR: the earlier session of each route (its reference sensor) against the later one (every sensor).  Poses:
+# LiDAR_GT/global_<Sensor>_gt.txt as distributed.
+datasets:
+  helipr:
+    root: ${GELIFISH_HELIPR}
+    routes: [[Roundabout01, Roundabout03], [Town01, Town03], [Bridge02, Bridge03]]
+    reference: [Ouster]
+    sensors: [Ouster, Aeva, Avia, Velodyne]
