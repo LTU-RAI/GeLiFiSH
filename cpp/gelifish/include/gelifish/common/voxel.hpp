@@ -20,7 +20,7 @@
 
 namespace gelifish {
 
-// The Python side reads kKeyBits (`_core.KEY_BITS`) to size its re-base threshold.
+// The keypoint buffer sizes its re-base threshold from kKeyBits (EstimatorParams::key_rebase).
 // 21 bits per axis is what lets three signed voxel indices share one int64.
 inline constexpr int kKeyBits = 21;
 inline constexpr std::int64_t kKeyBias = std::int64_t(1) << (kKeyBits - 1);

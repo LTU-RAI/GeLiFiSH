@@ -1,7 +1,7 @@
 """Pose-free ground segmentation (GS): each scan on its own, in its sensor frame.
 
 :class:`GroundSegmenter` wraps the C++ ``gelifish._core.GroundSegmenter``
-(cpp/include/gelifish/ground/ground.hpp).  Per scan it voxelizes the points (``voxel``), fits the
+(cpp/gelifish/include/gelifish/ground/ground.hpp).  Per scan it voxelizes the points (``voxel``), fits the
 local plane on a low band near the sensor with the previous scan's plane as the prior, grows ground
 patches on ``cell_size`` columns from the seeds near the sensor, and labels a point ground when it
 lies less than ``delta`` above its column's patch, else above the plane, and is not the foot of a

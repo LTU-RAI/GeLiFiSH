@@ -85,6 +85,20 @@ for points, T_ws, stamp in stream:        # sensor-frame (N, 3+), 4x4 sensor -> 
 kp = est.keypoints_world()                # persistent: p, Sigma_pos, Sigma_support, Sigma_shape, logodds, ...
 ```
 
+The same in C++, where the work happens (`Gelifish` wraps it):
+
+```cpp
+#include "gelifish/pipeline/pipeline.hpp"
+
+gelifish::Pipeline pipe;                                  // gelifish::Config{}: the defaults of config/gelifish.yaml
+for (const auto& s : stream) {                            // points (n, c >= 3) row-major, sensor frame; T_ws 4x4 row-major
+  gelifish::Report r = pipe.update(s.points.data(), s.n, s.c, s.T_ws, s.stamp);
+  auto ground = pipe.ground_labels();                     // per point of pipe.scan()
+  auto moving = pipe.moving_labels();
+}
+gelifish::Keypoints kp = pipe.keypoints_world();          // flat arrays: p (K, 3), Sigma_pos (K, 9), ...
+```
+
 `est.scan` is the preprocessed scan the labels are per point of
 (`gf.voxelize(...)[1]` maps a cropped raw scan to its rows, to score against raw
 labels). For delayed labels set `mos.delay` (e.g. `--set mos.delay=10`) and call
@@ -101,7 +115,7 @@ for points in scans:
 
 `gf.MovingSegmenter` takes the aligned-local scan, the sensor position and GS's
 `LocalPlane`; `gf.KeypointEstimator` the same plus the ring (`ms.ring`) for
-`see_through`. `python/gelifish/pipeline.py` is the one place they meet.
+`see_through`. `Pipeline` (`cpp/gelifish/include/gelifish/pipeline/pipeline.hpp`) is the one place they meet.
 
 ## Config
 
@@ -110,7 +124,8 @@ for points in scans:
 (`cpp/gelifish/include/gelifish/config.hpp`, bound as `gelifish.<Block>Config`), every value the
 default. Unknown keys fail at load. From the command line,
 `--set SECTION.KEY=VALUE` (repeatable, value as YAML), via
-`config.add_args` / `config.from_args`. Fields that cross lanes have one owner:
+`config.add_args` / `config.from_args`. The yaml is read in Python only; in C++ the structs' defaults are the
+same values. Fields that cross lanes have one owner:
 `ground.band` (the height under which a point is ground for MOS and the seen-through
 test), `preprocess.min_range` / `max_range` / `voxel`, `ground.shear` (whether
 downstream heights follow the plane's gradient).
