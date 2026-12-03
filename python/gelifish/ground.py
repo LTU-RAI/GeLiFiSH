@@ -99,13 +99,9 @@ class GroundSegmenter:
     def local_plane(self, R: np.ndarray, t: np.ndarray) -> LocalPlane:
         """The last scan's plane in the aligned-local frame, the sensor at ``t`` rotated by ``R``:
         ``z = gz + gx x + gy y`` in the sensor frame has the normal ``R (-gx, -gy, 1)`` there.
-        With ``shear`` off the gradient is zero."""
-        gz, gx, gy = self.plane
-        n = R @ np.array([-gx, -gy, 1.0])
-        lgx, lgy = float(-n[0] / n[2]), float(-n[1] / n[2])
-        if not self.cfg.shear:
-            lgx = lgy = 0.0
-        return LocalPlane(float(t[2] + gz / n[2]), lgx, lgy, float(t[0]), float(t[1]))
+        With ``shear`` off the gradient is zero.  The work is ``GroundSegmenter::local_plane``
+        (``ground/ground.hpp``)."""
+        return LocalPlane(*self._gs.local_plane(R, t))
 
     def set_plane(self, gz: float, gx: float, gy: float) -> None:
         """Take ``(gz, gx, gy)`` (sensor frame, as :attr:`plane`) as the plane of the scan in flight and

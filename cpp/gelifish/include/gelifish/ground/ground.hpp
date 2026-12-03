@@ -51,6 +51,7 @@ struct GroundParams {
   double flat = 0.1;                 // m, max rms off a patch's plane
   double max_range = 80.0;           // m, region of interest radius: crop, patch columns and grid
   double seed_band = 0.3;            // m, a seed's distance to the plane
+  bool shear = true;                 // downstream heights follow the plane's gradient (local_plane)
   // wall veto in `labels` (always on), within `radius`:
   double wall_cell = 0.1;            // m, its BEV cells
   int wall_layers = 6;               // 5 cm layers right above a point it looks at
@@ -78,6 +79,7 @@ inline GroundParams ground_params(const GroundConfig& g, const PreprocessConfig&
   k.flat = g.flat;
   k.max_range = p.max_range;
   k.seed_band = g.band;
+  k.shear = g.shear;
   k.wall_cell = g.wall_cell;
   k.wall_layers = g.wall_layers;
   k.wall_need = g.wall_need;
@@ -177,6 +179,18 @@ class GroundSegmenter {
   double gz() const { return gz_; }
   double gx() const { return gx_; }
   double gy() const { return gy_; }
+
+  // The last scan's plane in the aligned-local frame, the sensor at `t` rotated by `R` (row-major 3x3,
+  // sensor -> aligned-local): z = gz + gx x + gy y in the sensor frame has the normal R (-gx, -gy, 1) there.
+  // With shear off the gradient is zero.
+  Ground local_plane(const double* R, const double* t) const {
+    const double v[3] = {-gx_, -gy_, 1.0};
+    double n[3];
+    for (int i = 0; i < 3; ++i) n[i] = R[3 * i] * v[0] + R[3 * i + 1] * v[1] + R[3 * i + 2] * v[2];
+    double lgx = -n[0] / n[2], lgy = -n[1] / n[2];
+    if (!cfg_.shear) lgx = lgy = 0.0;
+    return Ground{t[2] + gz_ / n[2], lgx, lgy, t[0], t[1]};
+  }
   const std::vector<double>& voxels() const { return vox_; }   // its coarse voxels in the region
 
  private:

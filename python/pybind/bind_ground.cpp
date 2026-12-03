@@ -45,6 +45,17 @@ void bind_ground(py::module_& m) {
                                return py::make_tuple(g.gz(), g.gx(), g.gy());
                              },
                              "(height under the sensor, gx, gy)")
+      .def("local_plane",
+           [](const GroundSegmenter& g, const Points& R, const Points& t) {
+             std::size_t n = 0;
+             const double* r = points_ptr(R, n);
+             if (n != 3) throw std::invalid_argument("R must have shape (3, 3)");
+             if (t.size() != 3) throw std::invalid_argument("t must have 3 elements");
+             const Ground p = g.local_plane(r, t.data());
+             return py::make_tuple(p.gz, p.gx, p.gy, p.sx, p.sy);
+           },
+           py::arg("R"), py::arg("t"),
+           "(gz, gx, gy, sx, sy): the last scan's plane in the aligned-local frame, the sensor at t rotated by R.")
       .def("voxels",
            [](const GroundSegmenter& g) {
              const auto& v = g.voxels();
