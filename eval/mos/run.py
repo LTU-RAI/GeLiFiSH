@@ -99,12 +99,12 @@ def execute(job, pre, core, keep, retries, bar):
                        f"{r.returncode}, log {failed_log}")
     if r.returncode:
         raise RuntimeError(f"driver exit {r.returncode}, see {failed_log}")
-    bar.n = bar.total
-    bar.set_postfix_str("scoring")
+    bar.reset(total=len(job["scored"]) * len(job["variants"]))          # the same bar, now over the scoring
+    bar.set_postfix_str("scoring", refresh=False)
     t = json.loads((out / "timing.json").read_text())
     seq, res = Sequence(job["seq"]), {}
     for v, d in job["variants"].items():
-        res[v] = {"conf": score(seq, out / d, job["scored"], pre),
+        res[v] = {"conf": score(seq, out / d, job["scored"], pre, bar),
                   "runtime": 1e3 * t["seconds"] / t["scans"], "attempts": attempt + 1}
         if not keep:
             shutil.rmtree(out / d)

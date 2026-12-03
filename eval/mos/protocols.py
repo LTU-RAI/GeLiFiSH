@@ -53,13 +53,15 @@ def scores(tp, fp, fn):
     return {"iou": pct(tp, tp + fp + fn), "precision": pct(tp, tp + fp), "recall": pct(tp, tp + fn)}
 
 
-def score(seq, mask_dir, scored, pre):
+def score(seq, mask_dir, scored, pre, bar=None):
     """``(len(scored), 3)`` int64: the (tp, fp, fn) of each scored scan against the masks in
-    ``mask_dir`` (``NNNNNN.npz``)."""
+    ``mask_dir`` (``NNNNNN.npz``).  ``bar``: a progress bar, advanced once per scan."""
     out = np.zeros((len(scored), 3), np.int64)
     for i, k in enumerate(scored):
         _, lab, C, idx = preprocess(*seq.scan(k), **pre)
         out[i] = confusion(load_mask(Path(mask_dir) / f"{k:06d}.npz", len(C))[idx], lab)
+        if bar is not None:
+            bar.update()
     return out
 
 
