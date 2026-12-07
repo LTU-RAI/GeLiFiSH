@@ -168,7 +168,7 @@ ROS node). Headless by default: on a terminal, a live table redrawn in place (th
 and moving counts, keypoint counters, the time per lane; as many rows and columns as the window holds).
 Piped or redirected, the pipeline's summary line (`Gelifish.summary()`) every `--log-every` scans (10; 0 =
 never) instead. Both end with the mean time per scan. The table's first draw scrolls the banner into the
-terminal's scrollback.
+terminal's scrollback; the table itself has a one-line title.
 
 `--viz` (or `python -m gelifish.viz`, the same options) also draws it in the live viewer. The scan is coloured by
 the GS / MOS labels (toggles in the panel), tracks by shape class and state, with ellipsoids of the

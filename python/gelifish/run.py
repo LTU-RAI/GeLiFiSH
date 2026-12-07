@@ -60,7 +60,7 @@ def main(argv=None, viz: bool = False) -> None:
         from gelifish.viz import Viewer
         v = Viewer(est, sigma=a.sigma, title=f"gelifish -- {seq.dir.name} {a.frames}")
     total = max(0, min(stop or len(seq), len(seq)) - start)
-    title = _core.logo() + [f" v{_core.__version__}   {a.seq}   frames {a.frames}"]
+    title = [f"GeLiFiSH {_core.__version__}   {a.seq}   frames {a.frames}"]
     table = Table(title, total) if sys.stdout.isatty() else None
     n, ms = 0, 0.0
     try:

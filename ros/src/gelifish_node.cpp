@@ -240,11 +240,8 @@ class GelifishNode : public rclcpp::Node {
       std::snprintf(b, sizeof b, "%lld scans, %lld skipped | %.1f Hz, mean %.1f ms | elapsed %lld:%02lld",
                     static_cast<long long>(processed_), static_cast<long long>(skipped_), n / period,
                     n ? dt_ms_ / n : 0.0, el / 60, el % 60);
-      std::vector<std::string> head = gelifish::logo();
-      head.push_back(std::string(" v") + gelifish::version() + "   " + cloud_topic_ + " in " + world_frame_);
-      head.push_back(b);
-      head.push_back("");
-      table_->draw(head);
+      table_->draw({std::string("GeLiFiSH ") + gelifish::version() + "   " + cloud_topic_ + " in " + world_frame_, b,
+                    ""});
     } else {
       if (n == 0 && skipped_ == logged_skipped_) return;
       RCLCPP_INFO(get_logger(), "%.1f Hz, mean %.1f ms, %lld skipped | %s", n / period, n ? dt_ms_ / n : 0.0,
