@@ -1,4 +1,4 @@
-"""The live viewer: ``python -m gelifish.viz --seq <dir> --frames A-B``.
+"""The live viewer: ``python -m gelifish.viz --seq <dir> --frames A-B`` (``gelifish.run --viz``).
 
 The rolling map as it accumulates, the ground plane fitted under it, every
 keypoint track with its state -- candidate or persistent, how much evidence it
@@ -618,45 +618,9 @@ class Viewer:
 
 
 def main(argv=None) -> None:
-    """A fresh pipeline over ``--frames A-B`` (B inclusive, open end allowed) of a
-    SemanticKITTI-layout sequence (SemanticKITTI, HeLiMOS) or a raw HeLiPR
-    ``<Seq>/Deskewed_LiDAR/<Sensor>``, drawn as it runs."""
-    import argparse
-    from pathlib import Path
-
-    from gelifish import config
-    from gelifish.io import Sequence
-    from gelifish.pipeline import Gelifish, Scan
-    from tqdm import tqdm
-
-    ap = argparse.ArgumentParser(description="gelifish live viewer")
-    ap.add_argument("--seq", type=Path, required=True,
-                    help="sequence directory (velodyne/, poses.txt), or HeLiPR <Seq>/Deskewed_LiDAR/<Sensor>")
-    ap.add_argument("--frames", default="0-", help="A-B, e.g. 3990-4500 or 3990-")
-    ap.add_argument("--sigma", type=float, default=None,
-                    help="covariance ellipsoids at this many standard deviations "
-                         "(default: the panel's saved value, else 3)")
-    ap.add_argument("--log-every", type=int, default=10,
-                    help="print the pipeline's summary line every N scans (0 = never)")
-    config.add_args(ap)
-    a = ap.parse_args(argv)
-    lo, _, hi = a.frames.partition("-")
-    start, stop = int(lo or 0), int(hi) + 1 if hi else None
-    est = Gelifish(config.from_args(a))
-    seq = Sequence(a.seq)
-    v = Viewer(est, sigma=a.sigma, title=f"gelifish -- {seq.dir.name} {a.frames}")
-    bar = tqdm(total=max(0, min(stop or len(seq), len(seq)) - start), unit="scan")
-    for _k, P, T, stamp, _lab in seq.frames(start, stop):
-        bar.update()
-        if len(P) < 3:
-            continue
-        report = est.update(Scan(points=P, T_ws=T, stamp=stamp))
-        if a.log_every and report.scan_index % a.log_every == 0:
-            bar.write(est.summary())
-        if v.on_frame(report, stamp, T) is False:
-            break
-    bar.close()
-    v.finish()
+    """``python -m gelifish.run --viz``: the pipeline over a sequence, drawn as it runs."""
+    from gelifish.run import main as run
+    run(argv, viz=True)
 
 
 if __name__ == "__main__":

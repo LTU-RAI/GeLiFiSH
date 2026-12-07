@@ -155,22 +155,25 @@ KITTI poses go through `inv(Tr) P Tr` into the LiDAR frame. HeLiPR rotations hav
 (`read_helipr_gt`: the files' pitch runs opposite to their own scans). A HeLiPR session without a GT file
 gets identity poses (`Sequence.has_gt` is False). Returns nearer than 0.5 m (no-returns) are dropped.
 
-## View
+## Run and view
 
 ```
-python -m gelifish.viz --seq <HeLiMOS>/Deskewed_LiDAR/Ouster --frames 3990-4500 [--set mos.grow=false]
+python -m gelifish.run --seq <HeLiMOS>/Deskewed_LiDAR/Ouster --frames 3990-4500 [--set mos.grow=false] [--viz]
 ```
 
 Any SemanticKITTI-layout sequence, or a raw HeLiPR `<Seq>/Deskewed_LiDAR/<Sensor>` (scans in place,
-poses from `LiDAR_GT/<Sensor>_gt.txt`, the local frame) (`gelifish.io.Sequence`). The scan is coloured by
+poses from `LiDAR_GT/<Sensor>_gt.txt`, the local frame) (`gelifish.io.Sequence`). Headless by default:
+the terminal shows a progress bar and, every `--log-every` scans (10; 0 = never), the pipeline's summary
+line (`Gelifish.summary()`: points, ground and moving counts, keypoint counters, the time per lane), then
+the mean time per scan.
+
+`--viz` (or `python -m gelifish.viz`, the same options) also draws it in the live viewer. The scan is coloured by
 the GS / MOS labels (toggles in the panel), tracks by shape class and state, with ellipsoids of the
 support (`Sigma_support`, the spread of the points behind the latest detection). The panel also has point
 sizes (keypoints, scan, buffer) and colour modes (keypoints: shape / height / evidence / flat; scan and
 buffer: grey / viridis / turbo / flat). Its settings are saved on exit to
 `~/.config/gelifish/viz.json` (`$XDG_CONFIG_HOME`) and restored on the next run; `--sigma` overrides the
 saved one.
-The terminal shows a progress bar and, every `--log-every` scans (10; 0 = never), the pipeline's summary
-line (`Gelifish.summary()`): points, ground and moving counts, keypoint counters and the time per lane.
 
 ## ROS 2
 
@@ -204,6 +207,7 @@ registration on HeLiPR, and the runtime per scan. How to run them: [eval/README.
 | `python/gelifish/pipeline.py` | `Scan`, `Report`, `Gelifish` (wrapper of `Pipeline`, the lanes as views), `ground_patch_world` |
 | `python/gelifish/config.py` | yaml <-> `Config`, `--config` / `--set` |
 | `python/gelifish/io.py` | SemanticKITTI-layout and HeLiPR reader |
+| `python/gelifish/run.py` | runner over a sequence: headless log, or `--viz` |
 | `python/gelifish/viz.py` | live viewer |
 | `ros/` | the ROS 2 package `gelifish_ros`: node, launch, parameters, RViz config |
 | `eval/` | the paper's experiments: a runner and config per experiment (`gs/`, `mos/`, `kp/`, `timing/`) |
