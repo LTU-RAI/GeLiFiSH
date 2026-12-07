@@ -24,6 +24,32 @@ The datasets are read as distributed (layouts: the main README's Data section), 
 | `GELIFISH_HELIMOS` | HeLiMOS: the sensor folders (`Aeva`, `Avia`, `Ouster`, `Velodyne`) and `{train,val,test}.txt` | GS, MOS |
 | `GELIFISH_HELIPR` | HeLiPR's root: `<Seq>/Deskewed_LiDAR/<Sensor>` and `<Seq>/LiDAR_GT/global_<Sensor>_gt.txt` for Roundabout01/03, Town01/03, Bridge02/03 | KP, runtime |
 
+Expected layout of each dataset (a path below is relative to its variable; `NNNNNN` is the zero-padded scan index, `<t_ns>` the scan's nanosecond timestamp):
+
+```
+$GELIFISH_SEMANTICKITTI/            # the `sequences` folder
+└── 00 ... 10/
+    ├── velodyne/NNNNNN.bin         # float32 x y z intensity
+    ├── labels/NNNNNN.label         # uint32, semantic id in the low 16 bits
+    ├── poses.txt                   # one 3x4 row-major pose per scan, camera frame
+    └── calib.txt                   # line `Tr: ...` (velodyne -> camera)
+
+$GELIFISH_HELIMOS/
+├── Aeva/  Avia/  Ouster/  Velodyne/    # one KITTI-style sequence per sensor
+│   ├── velodyne/NNNNNN.bin
+│   ├── labels/NNNNNN.label         # only some scans (chunks); the rest are unlabelled
+│   ├── poses.txt
+│   └── calib.txt                   # optional: Tr defaults to identity
+├── train.txt  val.txt  test.txt    # scan indices of each split (MOS reads the split set in its config)
+
+$GELIFISH_HELIPR/
+└── <Seq>/                          # Roundabout01, Roundabout03, Town01, Town03, Bridge02, Bridge03
+    ├── Deskewed_LiDAR/<Sensor>/<t_ns>.bin   # float32 x y z intensity
+    └── LiDAR_GT/global_<Sensor>_gt.txt      # rows: t_ns x y z qx qy qz qw (sensor -> world)
+```
+
+`<Sensor>` is `Ouster`, `Aeva`, `Avia` or `Velodyne`. Scan files are ordered by index (SemanticKITTI, HeLiMOS) or by timestamp (HeLiPR); each KITTI-style `poses.txt` has one row per scan, so the row count must equal the number of `.bin` files. HeLiPR poses are matched to scans by nearest timestamp.
+
 KP and the runtime read HeLiPR's `global_<Sensor>_gt.txt` poses as distributed (no pitch correction), as in the paper.
 
 ## Run
