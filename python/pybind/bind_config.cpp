@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "bind.hpp"
+#include "gelifish/banner.hpp"
 #include "gelifish/config.hpp"
 
 namespace gelifish {
@@ -107,6 +108,11 @@ void bind_config(py::module_& m) {
       .def("voxel", &KeypointConfig::voxel, "The map's voxel v_b: buffer_voxel, or half the cell.");
   bind_struct<Config>(m, "Config", "One section per lane; the defaults are the paper's method.")
       .def("validate", &Config::validate, "A lane's own or a cross-lane combination that cannot work.");
+  m.attr("__version__") = version();
+  m.def("logo", &logo, "The logo, five lines.");
+  m.def("banner", &banner, py::arg("cfg"), py::arg("width") = 100,
+        py::arg("extra") = std::vector<std::pair<std::string, std::string>>{}, py::arg("extra_title") = "run",
+        "The startup banner: logo, version, then every field of `cfg`; `extra` (key, value) pairs first.");
 }
 
 }  // namespace gelifish

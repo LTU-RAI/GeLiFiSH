@@ -162,11 +162,13 @@ python -m gelifish.run --seq <HeLiMOS>/Deskewed_LiDAR/Ouster --frames 3990-4500 
 ```
 
 Any SemanticKITTI-layout sequence, or a raw HeLiPR `<Seq>/Deskewed_LiDAR/<Sensor>` (scans in place,
-poses from `LiDAR_GT/<Sensor>_gt.txt`, the local frame) (`gelifish.io.Sequence`). Headless by default:
-on a terminal, a live table redrawn in place (the progress, then one row per recent scan: points, ground
+poses from `LiDAR_GT/<Sensor>_gt.txt`, the local frame) (`gelifish.io.Sequence`). It starts with the
+GeLiFiSH banner: the version, then every configuration field in use (`gelifish._core.banner`, also printed by the
+ROS node). Headless by default: on a terminal, a live table redrawn in place (the progress, then one row per recent scan: points, ground
 and moving counts, keypoint counters, the time per lane; as many rows and columns as the window holds).
 Piped or redirected, the pipeline's summary line (`Gelifish.summary()`) every `--log-every` scans (10; 0 =
-never) instead. Both end with the mean time per scan.
+never) instead. Both end with the mean time per scan. The table's first draw scrolls the banner into the
+terminal's scrollback.
 
 `--viz` (or `python -m gelifish.viz`, the same options) also draws it in the live viewer. The scan is coloured by
 the GS / MOS labels (toggles in the panel), tracks by shape class and state, with ellipsoids of the

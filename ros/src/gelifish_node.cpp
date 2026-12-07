@@ -21,6 +21,7 @@
 #include <tf2_ros/transform_listener.h>
 #include <visualization_msgs/msg/marker_array.hpp>
 
+#include "gelifish/banner.hpp"
 #include "gelifish/pipeline/pipeline.hpp"
 #include "messages.hpp"
 #include "params.hpp"
@@ -71,6 +72,22 @@ class GelifishNode : public rclcpp::Node {
       }
       stats_timer_ = create_wall_timer(std::chrono::duration<double>(log_period), [this] { log_stats(); });
     }
+    const auto yes = [](bool b) { return std::string(b ? "true" : "false"); };
+    const std::vector<std::pair<std::string, std::string>> node{
+        {"cloud_topic", cloud_topic_},
+        {"world_frame", world_frame_},
+        {"tf_timeout", gelifish::detail::banner_value(tf_timeout_)},
+        {"input_reliable", yes(reliable)},
+        {"publish_ground_cloud", yes(publish_ground_)},
+        {"publish_moving_cloud", yes(publish_moving_)},
+        {"marker_sigma", gelifish::detail::banner_value(marker_sigma_)},
+        {"marker_covariance", marker_covariance_},
+        {"log_period", gelifish::detail::banner_value(log_period)},
+        {"log_table", yes(log_table)}};
+    if (table_)
+      table_->print(gelifish::banner(cfg_, table_->size().first, node, "node"));
+    else
+      RCLCPP_INFO(get_logger(), "\n%s", gelifish::banner(cfg_, 100, node, "node").c_str());
     RCLCPP_INFO(get_logger(), "gelifish: %s in %s -> ~/scan, ~/keypoints(_global), ~/markers(_global)%s%s",
                 cloud_topic_.c_str(), world_frame_.c_str(), publish_ground_ ? ", ~/ground" : "",
                 publish_moving_ ? ", ~/moving" : "");
@@ -223,7 +240,11 @@ class GelifishNode : public rclcpp::Node {
       std::snprintf(b, sizeof b, "%lld scans, %lld skipped | %.1f Hz, mean %.1f ms | elapsed %lld:%02lld",
                     static_cast<long long>(processed_), static_cast<long long>(skipped_), n / period,
                     n ? dt_ms_ / n : 0.0, el / 60, el % 60);
-      table_->draw({"gelifish  " + cloud_topic_ + " in " + world_frame_, b, ""});
+      std::vector<std::string> head = gelifish::logo();
+      head.push_back(std::string(" v") + gelifish::version() + "   " + cloud_topic_ + " in " + world_frame_);
+      head.push_back(b);
+      head.push_back("");
+      table_->draw(head);
     } else {
       if (n == 0 && skipped_ == logged_skipped_) return;
       RCLCPP_INFO(get_logger(), "%.1f Hz, mean %.1f ms, %lld skipped | %s", n / period, n ? dt_ms_ / n : 0.0,

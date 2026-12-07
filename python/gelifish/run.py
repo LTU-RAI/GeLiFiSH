@@ -9,10 +9,11 @@ end with the mean time per scan.  ``--viz`` also draws it in the live viewer (th
 from __future__ import annotations
 
 import argparse
+import shutil
 import sys
 from pathlib import Path
 
-from gelifish import config
+from gelifish import _core, config
 from gelifish.io import Sequence
 from gelifish.pipeline import Gelifish, Scan
 from gelifish.table import Table
@@ -50,6 +51,8 @@ def main(argv=None, viz: bool = False) -> None:
     lo, _, hi = a.frames.partition("-")
     start, stop = int(lo or 0), int(hi) + 1 if hi else None
     cfg = config.from_args(a)
+    print(_core.banner(cfg, shutil.get_terminal_size().columns,
+                       [("seq", str(a.seq)), ("frames", a.frames), ("viz", str(a.viz).lower())]), flush=True)
     est = Gelifish(cfg)
     seq = Sequence(a.seq)
     v = None
@@ -57,7 +60,8 @@ def main(argv=None, viz: bool = False) -> None:
         from gelifish.viz import Viewer
         v = Viewer(est, sigma=a.sigma, title=f"gelifish -- {seq.dir.name} {a.frames}")
     total = max(0, min(stop or len(seq), len(seq)) - start)
-    table = Table(f"gelifish  {a.seq}  frames {a.frames}", total) if sys.stdout.isatty() else None
+    title = _core.logo() + [f" v{_core.__version__}   {a.seq}   frames {a.frames}"]
+    table = Table(title, total) if sys.stdout.isatty() else None
     n, ms = 0, 0.0
     try:
         for _k, P, T, stamp, _lab in seq.frames(start, stop):

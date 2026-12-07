@@ -48,11 +48,12 @@ class Table:
     (at most every ``period`` s unless forced), :meth:`close` at the end.  ``total`` scans to go (0: unknown, no bar
     or eta)."""
 
-    def __init__(self, title: str, total: int = 0, period: float = 0.25) -> None:
-        self.title, self.total, self.period = title, total, period
+    def __init__(self, title: list, total: int = 0, period: float = 0.25) -> None:
+        self.title, self.total, self.period = list(title), total, period
         self.rows: deque = deque(maxlen=1000)
         self.read, self.done, self.ms, self.t0, self.drawn = 0, 0, 0.0, time.monotonic(), 0.0
-        sys.stdout.write("\033[?25l\033[2J")             # hide the cursor, clear the screen
+        self.first = True
+        sys.stdout.write("\033[?25l")                     # hide the cursor
 
     def step(self) -> None:
         """A scan read (processed or not): the progress."""
@@ -82,7 +83,7 @@ class Table:
             progress = ("[" + "#" * fill + "." * (bar_w - fill) + "]" if bar_w else "") + stats
         else:
             progress = f"{self.read} scans  {rate:.1f} scans/s  elapsed {_clock(el)}  {mean}"
-        lines = [self.title, progress, ""]
+        lines = self.title + [progress, ""]
 
         shown = list(self.rows)[-max(1, h - len(lines) - 3):]
         width = [max([len(c[1])] + [len(r[j]) for r in shown]) for j, c in enumerate(COLUMNS)]
@@ -99,8 +100,11 @@ class Table:
         def row(cells):
             return "".join((sep(keep[i - 1], j) if i else "") + cells[j].rjust(width[j]) for i, j in enumerate(keep))
         lines += [row([c[1] for c in COLUMNS]), "─" * min(w, total(keep))] + [row(r) for r in shown]
-        sys.stdout.write("\033[H" + "\n".join(ln[:w] + "\033[K" for ln in lines) + "\033[J")
+        # The first draw scrolls what is on the screen (the banner) into the scrollback rather than clearing it.
+        scroll = "\n" * h if self.first else ""
+        sys.stdout.write(scroll + "\033[H" + "\n".join(ln[:w] + "\033[K" for ln in lines) + "\033[J")
         sys.stdout.flush()
+        self.first = False
 
     def close(self) -> None:
         self.draw(force=True)

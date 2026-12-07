@@ -48,12 +48,13 @@ The labels are per point of the preprocessed scan, not of the input cloud. A top
 
 ## Terminal
 
+At startup the node prints the GeLiFiSH banner: the version, its own parameters, then every pipeline field in use.
 Run from a terminal (`ros2 launch` or `ros2 run`), the node draws a live table there, redrawn in place every
 `log_period` seconds: the scans so far, the skipped ones, the rate and mean time per scan, then one row per recent
 scan (points, voxels, ground, moving, the keypoint counters, the time per lane), as many rows as the window is tall,
 the least important columns left out when it is narrow. It is the table of `python -m gelifish.run`. It is written
 to the terminal itself (`/dev/tty`), so launch's line prefixes do not touch it; other nodes' output in the same
-terminal is overwritten at the next redraw.
+terminal is overwritten at the next redraw. Its first draw scrolls the banner into the terminal's scrollback.
 
 With `log_table: false`, or without a terminal (a service, a test), the node logs one line every `log_period`
 instead: the scan rate, the mean time per scan and the skipped scans since the last line, then the last scan's

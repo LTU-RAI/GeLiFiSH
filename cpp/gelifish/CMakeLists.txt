@@ -20,6 +20,8 @@ target_include_directories(gelifish INTERFACE
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
   $<INSTALL_INTERFACE:include>)
 target_link_libraries(gelifish INTERFACE Eigen3::Eigen)
+# The version the startup banner prints (gelifish::version()).
+target_compile_definitions(gelifish INTERFACE GELIFISH_VERSION="${PROJECT_VERSION}")
 if(OpenMP_CXX_FOUND)
   target_link_libraries(gelifish INTERFACE OpenMP::OpenMP_CXX)
 endif()

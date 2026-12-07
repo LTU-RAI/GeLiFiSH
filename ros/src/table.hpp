@@ -13,6 +13,7 @@
 #include <cstdio>
 #include <deque>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace gelifish_ros {
@@ -43,6 +44,16 @@ class TtyTable {
 
   bool ok() const { return fd_ >= 0; }   // a terminal to draw on
 
+  // The window's size (columns, rows), or 120 x 30 when the terminal does not say.
+  std::pair<int, int> size() const {
+    winsize ws{};
+    const bool got = ::ioctl(fd_, TIOCGWINSZ, &ws) == 0;
+    return {got && ws.ws_col > 0 ? ws.ws_col : 120, got && ws.ws_row > 0 ? ws.ws_row : 30};
+  }
+
+  // Plain text on the terminal, before the table starts (the banner).
+  void print(const std::string& s) const { put(s); }
+
   void add(Row row) {
     rows_.push_back(std::move(row));
     if (rows_.size() > 500) rows_.pop_front();
@@ -50,9 +61,7 @@ class TtyTable {
 
   // The whole screen: `head` lines, then the table.
   void draw(const std::vector<std::string>& head) {
-    winsize ws{};
-    const int w = ::ioctl(fd_, TIOCGWINSZ, &ws) == 0 && ws.ws_col > 0 ? ws.ws_col : 120;
-    const int h = ws.ws_row > 0 ? ws.ws_row : 30;
+    const auto [w, h] = size();
     const std::size_t n_rows = static_cast<std::size_t>(std::max(1, h - static_cast<int>(head.size()) - 3));
     const std::size_t first = rows_.size() > n_rows ? rows_.size() - n_rows : 0;
 
@@ -93,7 +102,8 @@ class TtyTable {
     lines.push_back(rule);
     for (std::size_t r = first; r < rows_.size(); ++r) lines.push_back(row([&](std::size_t j) { return rows_[r][j]; }));
 
-    std::string out = drawn_ ? "\033[H" : "\033[2J\033[H";   // the first draw clears what launch printed
+    // The first draw scrolls what is on the screen (the banner, launch's lines) into the scrollback, not away.
+    std::string out = drawn_ ? "\033[H" : std::string(static_cast<std::size_t>(h), '\n') + "\033[H";
     for (std::size_t i = 0; i < lines.size(); ++i) {
       out += clip(lines[i], w) + "\033[K";
       if (i + 1 < lines.size()) out += "\n";

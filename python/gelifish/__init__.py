@@ -11,7 +11,7 @@ from gelifish.mos import MosConfig, MovingSegmenter
 from gelifish.pipeline import Config, Gelifish, Report, Scan
 from gelifish.preprocess import PreprocessConfig, crop, keep, preprocess, voxelize
 
-__version__ = "0.1.0"
+from gelifish._core import __version__  # the core's CMake project version
 __all__ = [
     "Config", "Gelifish", "Report", "Scan",
     "PreprocessConfig", "crop", "keep", "preprocess", "voxelize",
