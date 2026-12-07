@@ -173,8 +173,8 @@ saved one.
 ## ROS 2
 
 `ros/` is a ROS 2 (Jazzy) package, `gelifish_ros`: a node that runs the pipeline on a PointCloud2 stream posed by
-TF (a deskewed cloud preferred, e.g. FAST-LIO's), publishing the labelled scan and the keypoints (this scan's and
-the whole map).
+TF (a deskewed cloud preferred, e.g. FAST-LIO's), publishing the labelled scan and the keypoints with their ellipsoids (this
+scan's and the whole map).
 Build it with colcon from the workspace; see [ros/README.md](ros/README.md).
 
 ## Evaluation

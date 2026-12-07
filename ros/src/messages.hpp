@@ -1,6 +1,9 @@
-// Message conversions of the GeLiFiSH node: x y z out of any PointCloud2 layout and the clouds it publishes.
+// Message conversions of the GeLiFiSH node: x y z out of any PointCloud2 layout, the clouds it publishes, and the
+// keypoint ellipsoids (RViz markers coloured by shape class, as the Python viewer draws them).
 #pragma once
 
+#include <array>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <initializer_list>
@@ -8,8 +11,10 @@
 #include <utility>
 #include <vector>
 
+#include <Eigen/Dense>
 #include <sensor_msgs/msg/point_cloud2.hpp>
 #include <sensor_msgs/msg/point_field.hpp>
+#include <visualization_msgs/msg/marker.hpp>
 
 #include "gelifish/pipeline/pipeline.hpp"
 
@@ -169,6 +174,41 @@ inline PointCloud2 keypoint_cloud(const std_msgs::msg::Header& h, const gelifish
     ++j;
   }
   return std::move(b.msg());
+}
+
+// The viewer's shape classes: an untrusted neighbourhood is scatter, then linearity (l2 - l1) / l2 > 0.6 is linear,
+// then planarity (l1 - l0) / l2 > 0.5 planar (l0 <= l1 <= l2 the eigenvalues of Sigma_shape).
+inline std::array<float, 3> shape_color(const double* Sigma_shape, bool trusted) {
+  static constexpr std::array<float, 3> kLinear{0.20f, 0.85f, 0.95f}, kPlanar{0.35f, 0.90f, 0.40f},
+      kScatter{0.95f, 0.60f, 0.20f};
+  if (!trusted) return kScatter;
+  const Eigen::Matrix3d M = Eigen::Map<const Eigen::Matrix<double, 3, 3, Eigen::RowMajor>>(Sigma_shape);
+  const Eigen::Vector3d l = Eigen::SelfAdjointEigenSolver<Eigen::Matrix3d>(M, Eigen::EigenvaluesOnly).eigenvalues();
+  if (!(l[2] > 1e-12)) return kScatter;
+  if ((l[2] - l[1]) / l[2] > 0.6) return kLinear;
+  if ((l[1] - l[0]) / l[2] > 0.5) return kPlanar;
+  return kScatter;
+}
+
+// A SPHERE marker shaped as the covariance S (row-major 3x3) at p, `k` standard deviations along its axes.
+inline void ellipsoid(const double* p, const double* S, double k, visualization_msgs::msg::Marker& m) {
+  const Eigen::Matrix3d M = Eigen::Map<const Eigen::Matrix<double, 3, 3, Eigen::RowMajor>>(S);
+  const Eigen::SelfAdjointEigenSolver<Eigen::Matrix3d> es(M);
+  Eigen::Matrix3d V = es.eigenvectors();
+  if (V.determinant() < 0.0) V.col(0) *= -1.0;            // a rotation, not a reflection
+  const Eigen::Quaterniond q(V);
+  const Eigen::Vector3d l = es.eigenvalues().cwiseMax(1e-12);
+  m.type = visualization_msgs::msg::Marker::SPHERE;
+  m.pose.position.x = p[0];
+  m.pose.position.y = p[1];
+  m.pose.position.z = p[2];
+  m.pose.orientation.w = q.w();
+  m.pose.orientation.x = q.x();
+  m.pose.orientation.y = q.y();
+  m.pose.orientation.z = q.z();
+  m.scale.x = 2.0 * k * std::sqrt(l[0]);
+  m.scale.y = 2.0 * k * std::sqrt(l[1]);
+  m.scale.z = 2.0 * k * std::sqrt(l[2]);
 }
 
 }  // namespace gelifish_ros

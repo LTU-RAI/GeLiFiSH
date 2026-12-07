@@ -42,6 +42,7 @@ or set `cloud_topic` / `world_frame` in a copy of `config/gelifish.yaml` and pas
 | `~/ground`, `~/moving` | PointCloud2 | the cloud's | those points alone (`publish_ground_cloud`, `publish_moving_cloud`) |
 | `~/keypoints` | PointCloud2 | `world_frame` | the persistent keypoints observed in this scan: `x y z`, `id`, `logodds`, `n_novel`, `shape_ok`, and `pos_*`, `shape_*`, `support_*` (the upper triangles xx xy xz yy yz zz of `Sigma_pos`, `Sigma_shape`, `Sigma_support`) |
 | `~/keypoints_global` | PointCloud2 | `world_frame` | every persistent keypoint so far (the map), same fields |
+| `~/markers`, `~/markers_global` | MarkerArray | `world_frame` | the ellipsoids of those keypoints (`marker_covariance` at `marker_sigma`), coloured by shape class: linear cyan, planar green, scatter orange |
 
 The labels are per point of the preprocessed scan, not of the input cloud. A topic nobody subscribes to is not built.
 

@@ -14,6 +14,8 @@ gelifish:
                                    # effort) is what a sensor driver publishes
     publish_ground_cloud: true    # ~/ground: the scan's ground points alone
     publish_moving_cloud: true    # ~/moving: the scan's moving points alone
+    marker_sigma: 2.0              # ~/markers(_global): keypoint ellipsoid size, standard deviations
+    marker_covariance: support     # support (the points behind the latest detection) or position (Sigma_pos)
 
     preprocess:
       min_range: 3.0
