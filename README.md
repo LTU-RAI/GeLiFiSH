@@ -209,7 +209,7 @@ registration on HeLiPR, and the runtime per scan. How to run them: [eval/README.
 | `python/gelifish/config.py` | yaml <-> `Config`, `--config` / `--set` |
 | `python/gelifish/io.py` | SemanticKITTI-layout and HeLiPR reader |
 | `python/gelifish/run.py` | runner over a sequence: headless log, or `--viz` |
-| `python/gelifish/table.py` | the live terminal table (`run.py`, the ROS monitor) |
+| `python/gelifish/table.py` | the live terminal table of `run.py` |
 | `python/gelifish/viz.py` | live viewer |
 | `ros/` | the ROS 2 package `gelifish_ros`: node, launch, parameters, RViz config |
 | `eval/` | the paper's experiments: a runner and config per experiment (`gs/`, `mos/`, `kp/`, `timing/`) |

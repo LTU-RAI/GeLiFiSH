@@ -2,8 +2,7 @@
 
 One row per scan from a flat dict of its numbers (:data:`KEYS`), redrawn in place: a title, the progress, then as
 many recent rows as the window is tall, dropping the least important columns when it is narrow.  ``gelifish.run``
-fills it from the pipeline's reports; the ROS package installs this same file for ``ros2 run gelifish_ros monitor``,
-which fills it from the node's ``~/stats``.
+fills it from the pipeline's reports; the ROS node draws the same table in C++ (ros/src/table.hpp).
 """
 from __future__ import annotations
 

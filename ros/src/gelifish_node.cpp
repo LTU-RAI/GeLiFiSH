@@ -4,8 +4,7 @@
 // tf_timeout), Pipeline::update, then the outputs.  ~/scan: the preprocessed scan (one centroid per voxel, sensor
 // frame) with its ground and moving labels; ~/ground, ~/moving: those points alone (optional); ~/keypoints: the
 // persistent keypoints observed in this scan, ~/keypoints_global: all of them (world_frame); ~/markers,
-// ~/markers_global: their covariance ellipsoids; ~/stats: the scan's counts and times (for `ros2 run gelifish_ros
-// monitor`).  A topic nobody listens to is not built.  The configuration is read once at startup (every field a `section.key` parameter).
+// ~/markers_global: their covariance ellipsoids.  A topic nobody listens to is not built.  The configuration is read once at startup (every field a `section.key` parameter).
 #include <chrono>
 #include <cstdint>
 #include <memory>
@@ -14,7 +13,6 @@
 #include <vector>
 
 #include <Eigen/Geometry>
-#include <diagnostic_msgs/msg/diagnostic_status.hpp>
 #include <rclcpp/rclcpp.hpp>
 #include <rclcpp_components/register_node_macro.hpp>
 #include <sensor_msgs/msg/point_cloud2.hpp>
@@ -26,6 +24,7 @@
 #include "gelifish/pipeline/pipeline.hpp"
 #include "messages.hpp"
 #include "params.hpp"
+#include "table.hpp"
 
 namespace gelifish_ros {
 
@@ -43,6 +42,7 @@ class GelifishNode : public rclcpp::Node {
     marker_sigma_ = declare_parameter<double>("marker_sigma", 2.0);
     marker_covariance_ = declare_parameter<std::string>("marker_covariance", "support");
     const double log_period = declare_parameter<double>("log_period", 1.0);
+    const bool log_table = declare_parameter<bool>("log_table", true);
     const bool reliable = declare_parameter<bool>("input_reliable", false);
     if (marker_covariance_ != "support" && marker_covariance_ != "position")
       throw std::invalid_argument("marker_covariance must be 'support' or 'position'");
@@ -58,15 +58,19 @@ class GelifishNode : public rclcpp::Node {
     kp_global_pub_ = create_publisher<sensor_msgs::msg::PointCloud2>("~/keypoints_global", 10);
     marker_pub_ = create_publisher<MarkerArray>("~/markers", 10);
     marker_global_pub_ = create_publisher<MarkerArray>("~/markers_global", 10);
-    stats_pub_ = create_publisher<diagnostic_msgs::msg::DiagnosticStatus>("~/stats", 10);
     // Best effort (SensorDataQoS) matches a sensor driver's publisher; reliable keeps every scan of a reliable
     // publisher (a bag, a replay), which best effort can drop when a cloud is several MB.
     const rclcpp::QoS qos = reliable ? rclcpp::QoS(rclcpp::KeepLast(10)).reliable() : rclcpp::SensorDataQoS();
     sub_ = create_subscription<sensor_msgs::msg::PointCloud2>(
         cloud_topic_, qos,
         [this](const sensor_msgs::msg::PointCloud2::ConstSharedPtr msg) { on_cloud(*msg); });
-    if (log_period > 0.0)
+    if (log_period > 0.0) {
+      if (log_table) {
+        table_ = std::make_unique<TtyTable>();
+        if (!table_->ok()) table_.reset();                 // no terminal (a service, a test): the log line
+      }
       stats_timer_ = create_wall_timer(std::chrono::duration<double>(log_period), [this] { log_stats(); });
+    }
     RCLCPP_INFO(get_logger(), "gelifish: %s in %s -> ~/scan, ~/keypoints(_global), ~/markers(_global)%s%s",
                 cloud_topic_.c_str(), world_frame_.c_str(), publish_ground_ ? ", ~/ground" : "",
                 publish_moving_ ? ", ~/moving" : "");
@@ -113,23 +117,21 @@ class GelifishNode : public rclcpp::Node {
     const gelifish::Report rep = pipe_->update(xyz_.data(), xyz_.size() / 3, 3, T, stamp);
     ++processed_;
     dt_ms_ += rep.dt_ms;
-    publish(msg.header, rep);
+    if (table_) table_->add(table_row(rep));
+    publish(msg.header, rep.scan_index);
   }
 
-  void publish(const std_msgs::msg::Header& sensor_header, const gelifish::Report& rep) {
-    const std::int64_t k = rep.scan_index;
+  void publish(const std_msgs::msg::Header& sensor_header, std::int64_t k) {
     const bool want_scan = scan_pub_->get_subscription_count() > 0;
     const bool want_ground = ground_pub_ && ground_pub_->get_subscription_count() > 0;
     const bool want_moving = moving_pub_ && moving_pub_->get_subscription_count() > 0;
-    const bool want_stats = stats_pub_->get_subscription_count() > 0;
-    if (want_scan || want_ground || want_moving || want_stats) {
+    if (want_scan || want_ground || want_moving) {
       const std::vector<double>& P = pipe_->scan();
       const auto ground = pipe_->ground_labels();
       const auto moving = cfg_.mos.enabled ? pipe_->moving_labels() : std::vector<std::uint8_t>{};
       if (want_scan) scan_pub_->publish(scan_cloud(sensor_header, P, ground, moving));
       if (want_ground) ground_pub_->publish(subset_cloud(sensor_header, P, ground));
       if (want_moving && !moving.empty()) moving_pub_->publish(subset_cloud(sensor_header, P, moving));
-      if (want_stats) stats_pub_->publish(stats(rep, ground, moving));
     }
     if (!cfg_.keypoints.enabled) return;
     std_msgs::msg::Header world_header = sensor_header;
@@ -148,43 +150,6 @@ class GelifishNode : public rclcpp::Node {
       if (marker_global_pub_->get_subscription_count() > 0)
         marker_global_pub_->publish(markers(world_header, K, keep));
     }
-  }
-
-  // The scan's row of the monitor's table (the keys of gelifish/table.py; moving and the keypoint counts left out
-  // when that lane is off).
-  diagnostic_msgs::msg::DiagnosticStatus stats(const gelifish::Report& r, const std::vector<std::uint8_t>& ground,
-                                               const std::vector<std::uint8_t>& moving) const {
-    diagnostic_msgs::msg::DiagnosticStatus s;
-    s.level = diagnostic_msgs::msg::DiagnosticStatus::OK;
-    s.name = get_fully_qualified_name();
-    const auto put = [&s](const char* key, const std::string& value) {
-      diagnostic_msgs::msg::KeyValue kv;
-      kv.key = key;
-      kv.value = value;
-      s.values.push_back(kv);
-    };
-    const auto count = [](const std::vector<std::uint8_t>& v) {
-      std::int64_t n = 0;
-      for (const auto x : v) n += x;
-      return std::to_string(n);
-    };
-    put("scan", std::to_string(r.scan_index));
-    put("points", std::to_string(r.n_points_in));
-    put("voxels", std::to_string(r.n_points_voxelized));
-    put("ground", count(ground));
-    if (cfg_.mos.enabled) put("moving", count(moving));
-    if (r.keypoints) {
-      put("detected", std::to_string(r.keypoints->n_detections));
-      put("matched", std::to_string(r.keypoints->n_matched));
-      put("tracks", std::to_string(r.keypoints->n_tracks));
-      put("persistent", std::to_string(r.keypoints->n_persistent));
-    }
-    put("ms", std::to_string(r.dt_ms));
-    put("preprocess_ms", std::to_string(1e3 * r.lanes.preprocess));
-    put("ground_ms", std::to_string(1e3 * r.lanes.ground));
-    put("mos_ms", std::to_string(1e3 * r.lanes.mos));
-    put("keypoints_ms", std::to_string(1e3 * r.lanes.keypoints));
-    return s;
   }
 
   // The kept keypoints' ellipsoids (marker_covariance at marker_sigma), coloured by shape class; the previous
@@ -216,16 +181,57 @@ class GelifishNode : public rclcpp::Node {
     return out;
   }
 
-  // Every log_period: the scans since the last line (rate, mean time, skipped) and the last scan's summary.
+  // The scan's row of the table: counts, then times in ms ("-": that lane is off).
+  TtyTable::Row table_row(const gelifish::Report& r) {
+    const auto num = [](std::int64_t v) { return std::to_string(v); };
+    const auto ms = [](double v) {
+      char b[32];
+      std::snprintf(b, sizeof b, "%.1f", v);
+      return std::string(b);
+    };
+    const auto count = [](const std::vector<std::uint8_t>& v) {
+      std::int64_t n = 0;
+      for (const auto x : v) n += x;
+      return n;
+    };
+    const auto* kp = r.keypoints ? &*r.keypoints : nullptr;
+    return {num(r.scan_index),
+            num(r.n_points_in),
+            num(r.n_points_voxelized),
+            num(count(pipe_->ground_labels())),
+            cfg_.mos.enabled ? num(count(pipe_->moving_labels())) : "-",
+            kp ? num(kp->n_detections) : "-",
+            kp ? num(kp->n_matched) : "-",
+            kp ? num(kp->n_tracks) : "-",
+            kp ? num(kp->n_persistent) : "-",
+            ms(r.dt_ms),
+            ms(1e3 * r.lanes.preprocess),
+            ms(1e3 * r.lanes.ground),
+            ms(1e3 * r.lanes.mos),
+            ms(1e3 * r.lanes.keypoints)};
+  }
+
+  // Every log_period, the scans since the last time (rate, mean time, skipped): the table redrawn with them, or a
+  // log line with the last scan's summary.
   void log_stats() {
     const std::int64_t n = processed_ - logged_;
-    if (n == 0 && skipped_ == logged_skipped_) return;
-    const double period = std::chrono::duration<double>(std::chrono::steady_clock::now() - logged_at_).count();
-    RCLCPP_INFO(get_logger(), "%.1f Hz, mean %.1f ms, %lld skipped | %s", n / period, n ? dt_ms_ / n : 0.0,
-                static_cast<long long>(skipped_ - logged_skipped_), pipe_->summary().c_str());
+    const auto now = std::chrono::steady_clock::now();
+    const double period = std::chrono::duration<double>(now - logged_at_).count();
+    if (table_) {
+      const auto el = static_cast<long long>(std::chrono::duration<double>(now - started_).count());
+      char b[256];
+      std::snprintf(b, sizeof b, "%lld scans, %lld skipped | %.1f Hz, mean %.1f ms | elapsed %lld:%02lld",
+                    static_cast<long long>(processed_), static_cast<long long>(skipped_), n / period,
+                    n ? dt_ms_ / n : 0.0, el / 60, el % 60);
+      table_->draw({"gelifish  " + cloud_topic_ + " in " + world_frame_, b, ""});
+    } else {
+      if (n == 0 && skipped_ == logged_skipped_) return;
+      RCLCPP_INFO(get_logger(), "%.1f Hz, mean %.1f ms, %lld skipped | %s", n / period, n ? dt_ms_ / n : 0.0,
+                  static_cast<long long>(skipped_ - logged_skipped_), pipe_->summary().c_str());
+    }
     logged_ = processed_;
     logged_skipped_ = skipped_;
-    logged_at_ = std::chrono::steady_clock::now();
+    logged_at_ = now;
     dt_ms_ = 0.0;
   }
 
@@ -242,14 +248,14 @@ class GelifishNode : public rclcpp::Node {
   rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::SharedPtr scan_pub_, ground_pub_, moving_pub_, kp_pub_,
       kp_global_pub_;
   rclcpp::Publisher<MarkerArray>::SharedPtr marker_pub_, marker_global_pub_;
-  rclcpp::Publisher<diagnostic_msgs::msg::DiagnosticStatus>::SharedPtr stats_pub_;
   rclcpp::TimerBase::SharedPtr stats_timer_;
 
   std::vector<double> xyz_;
   std::optional<double> last_stamp_;
   std::int64_t processed_ = 0, skipped_ = 0, logged_ = 0, logged_skipped_ = 0;
   double dt_ms_ = 0.0;                                   // summed over the scans since the last log line
-  std::chrono::steady_clock::time_point logged_at_ = std::chrono::steady_clock::now();
+  std::chrono::steady_clock::time_point logged_at_ = std::chrono::steady_clock::now(), started_ = logged_at_;
+  std::unique_ptr<TtyTable> table_;                      // the live table on the terminal (log_table)
 };
 
 }  // namespace gelifish_ros

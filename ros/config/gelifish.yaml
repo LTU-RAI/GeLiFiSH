@@ -16,7 +16,8 @@ gelifish:
     publish_moving_cloud: true    # ~/moving: the scan's moving points alone
     marker_sigma: 2.0              # ~/markers(_global): keypoint ellipsoid size, standard deviations
     marker_covariance: support     # support (the points behind the latest detection) or position (Sigma_pos)
-    log_period: 1.0                # s between log lines (rate, time, the last scan's counts); 0 = none
+    log_period: 1.0                # s between redraws of the terminal table (or log lines); 0 = none
+    log_table: true                # a live table on the terminal; false (or no terminal): one log line per period
 
     preprocess:
       min_range: 3.0
