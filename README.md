@@ -51,6 +51,17 @@ With one parameter set and no sensor-height prior, both segmentation modules out
 On SemanticKITTI, HeLiMOS, and HeLiPR, spanning five LiDARs and multiple sessions, GeLiFiSH attains the highest
 average keypoint repeatability among the compared detectors.
 
+<table>
+  <tr>
+    <td align="center"><b>Ouster OS2-128</b><br><img src="assets/helipr_ouster.gif" alt="GeLiFiSH on HeLiPR, Ouster OS2-128" width="100%"/></td>
+    <td align="center"><b>Aeva Aeries II</b><br><img src="assets/helipr_aeva.gif" alt="GeLiFiSH on HeLiPR, Aeva Aeries II" width="100%"/></td>
+  </tr>
+  <tr>
+    <td align="center"><b>Livox Avia</b><br><img src="assets/helipr_avia.gif" alt="GeLiFiSH on HeLiPR, Livox Avia" width="100%"/></td>
+    <td align="center"><b>Velodyne VLP-16</b><br><img src="assets/helipr_velodyne.gif" alt="GeLiFiSH on HeLiPR, Velodyne VLP-16" width="100%"/></td>
+  </tr>
+</table>
+
 ## 📰 Latest News
 
 - **[2026-11-14]** 📤 The paper is **submitted**, and the preprint is on [arXiv](https://arxiv.org/abs/2611.30402).
