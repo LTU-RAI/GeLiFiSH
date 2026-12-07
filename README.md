@@ -62,6 +62,10 @@ average keypoint repeatability among the compared detectors.
   </tr>
 </table>
 
+<p align="center"><sub>GeLiFiSH running on four LiDARs from <a href="https://sites.google.com/view/heliprdataset">HeLiPR</a>.
+<b>Purple</b>: ground. <b>Red</b>: moving objects. Keypoints are colored by the structure shape assigned by
+<a href="https://github.com/LTU-RAI/InLiER">InLiER</a>'s detector.</sub></p>
+
 ## 📰 Latest News
 
 - **[2026-11-14]** 📤 The paper is **submitted**, and the preprint is on [arXiv](https://arxiv.org/abs/2611.30402).
