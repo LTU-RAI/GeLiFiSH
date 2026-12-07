@@ -56,3 +56,5 @@ The runtimes are only comparable on an otherwise idle machine, one thread per pr
   `run.stage_workers` processes and keeps a chunk's windows in `run.stage_dir` (`/dev/shm` by default, up to ~15 GB).
 
 `run.cores: all` uses every CPU the process may run on; list CPUs (`"0-5,10-31"`) to leave some out.
+`run.cores` pins only the workers. To keep the runner process itself off the left-out CPUs too, start it under
+`taskset` with the same list, e.g. `taskset -c 0-5,10-31 python eval/kp/run.py ...`; the workers inherit it.
