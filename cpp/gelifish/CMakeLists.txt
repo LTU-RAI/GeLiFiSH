@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(gelifish VERSION 0.1.0 LANGUAGES CXX)
+project(gelifish VERSION 1.0.0 LANGUAGES CXX)
 
 # GeLiFiSH's core: every lane, header-only, no Python.  Use it with
 #   add_subdirectory(<this folder>)          (e.g. a git submodule), or
@@ -20,8 +20,8 @@ target_include_directories(gelifish INTERFACE
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
   $<INSTALL_INTERFACE:include>)
 target_link_libraries(gelifish INTERFACE Eigen3::Eigen)
-# The version the startup banner prints (gelifish::version()).
-target_compile_definitions(gelifish INTERFACE GELIFISH_VERSION="${PROJECT_VERSION}")
+# The version the startup banner prints (gelifish::version()), as vMAJOR.MINOR.PATCH.
+target_compile_definitions(gelifish INTERFACE GELIFISH_VERSION="v${PROJECT_VERSION}")
 if(OpenMP_CXX_FOUND)
   target_link_libraries(gelifish INTERFACE OpenMP::OpenMP_CXX)
 endif()

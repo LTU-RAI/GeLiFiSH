@@ -2,7 +2,7 @@
 <?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
 <package format="3">
   <name>gelifish_ros</name>
-  <version>0.1.0</version>
+  <version>1.0.0</version>
   <description>ROS 2 node of GeLiFiSH: ground segmentation, moving-object labels and persistent keypoints per LiDAR scan.</description>
   <maintainer email="nikolaos.stathoulopoulos@ltu.se">Nikolaos Stathoulopoulos</maintainer>
   <license>MIT</license>
