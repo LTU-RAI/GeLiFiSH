@@ -1,16 +1,30 @@
+<div align="center">
+
 # Recursive LiDAR Keypoint Estimation with Ground and Moving Object Segmentation
 
-<p align="left">
+[![arXiv](https://img.shields.io/badge/Arxiv-2611.30402-b31b1b.svg?logo=arXiv)](https://arxiv.org/abs/2611.30402)
+
+![Python](https://img.shields.io/badge/Python-00599C?logo=python&logoColor=ffdd54)
+![C++](https://img.shields.io/badge/C++-00599C?logo=cplusplus&logoColor=white)
+![ROS 2](https://img.shields.io/badge/ROS_2-Jazzy-22314E?logo=ros&logoColor=white)
+[![MIT License](https://img.shields.io/badge/License-MIT-green.svg)](https://choosealicense.com/licenses/mit/)
+![Linux](https://img.shields.io/badge/Linux-FCC624?logo=linux&logoColor=black)
+
+[**Nikolaos Stathoulopoulos**](https://github.com/nstathou) · [**George Nikolakopoulos**](https://github.com/geonikolak)
+
+</div>
+
+<p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/gelifish_dark.gif">
     <img src="assets/gelifish_light.gif" alt="GeLiFiSH" width="412">
   </picture>
 </p>
 
-### **Ge**ometric **Li**DAR **Fi**ltering with **S**equential **H**ypothesis testing
----
-Pose-free **ground** segmentation, **moving-point** labels and persistent
-**keypoints** for heterogeneous LiDARs.
+## 💡 Introduction
+
+**GeLiFiSH** (**Ge**ometric **Li**DAR **Fi**ltering with **S**equential **H**ypothesis testing) is a LiDAR pipeline for heterogeneous sensors: pose-free **ground**
+segmentation, **moving-point** labels and persistent **keypoint** estimation.
 
 ```
 raw scan ─► preprocess ─► ground (GS) ─► mos (MOS) ─► keypoints (KP)
@@ -44,7 +58,13 @@ raw scan ─► preprocess ─► ground (GS) ─► mos (MOS) ─► keypoints 
   (`Sigma_shape`). Points MOS calls moving stay out of the map (`keypoints.clean`), and
   a track the scan saw *past* is missed (`see_through`, reading MOS's ring).
 
-## Install
+## 📰 Latest News
+
+- **[2026-11-14]** 📤 The paper is **submitted**, and the preprint is on [arXiv](https://arxiv.org/abs/2611.30402).
+
+## 🚀 Quickstart
+
+### Install
 
 Python (the core is built with it):
 
@@ -71,7 +91,7 @@ target_link_libraries(my_target PRIVATE gelifish::gelifish)
 As a submodule of another Python package: `pip install --no-build-isolation ./third_party/GeLiFiSH/python`,
 or `gelifish @ git+<url>#subdirectory=python` in its dependencies.
 
-## Use
+### As a library
 
 ```python
 import gelifish as gf
@@ -117,7 +137,7 @@ for points in scans:
 `LocalPlane`; `gf.KeypointEstimator` the same plus the ring (`ms.ring`) for
 `see_through`. `Pipeline` (`cpp/gelifish/include/gelifish/pipeline/pipeline.hpp`) is the one place they meet.
 
-## Config
+## ⚙️ Config
 
 `config/gelifish.yaml`: one section per block (`preprocess`, `ground`, `mos`,
 `keypoints`), each key a field of that block's config struct
@@ -137,7 +157,7 @@ equal to its InLiER config. Lengths tied to a lattice are in its units:
 `keypoints.gate_cells` in cells, `keypoints.shape_radius` in buffer voxels (a ball over
 the buffer; 3 x 0.5 m is base InLiER's 1.5 m).
 
-## Data
+## 🗃️ Data
 
 The pipeline takes, per scan, the points in the sensor frame, the pose `T_ws` (sensor -> a
 gravity-aligned world, z up) and a stamp. These can come from any source. A ROS 2 node is planned for
@@ -155,7 +175,7 @@ KITTI poses go through `inv(Tr) P Tr` into the LiDAR frame. HeLiPR rotations hav
 (`read_helipr_gt`: the files' pitch runs opposite to their own scans). A HeLiPR session without a GT file
 gets identity poses (`Sequence.has_gt` is False). Returns nearer than 0.5 m (no-returns) are dropped.
 
-## Run and view
+## 🕹️ Run and view
 
 ```
 python -m gelifish.run --seq <HeLiMOS>/Deskewed_LiDAR/Ouster --frames 3990-4500 [--set mos.grow=false] [--viz]
@@ -178,19 +198,19 @@ buffer: grey / viridis / turbo / flat). Its settings are saved on exit to
 `~/.config/gelifish/viz.json` (`$XDG_CONFIG_HOME`) and restored on the next run; `--sigma` overrides the
 saved one.
 
-## ROS 2
+## 🤖 ROS 2
 
 `ros/` is a ROS 2 (Jazzy) package, `gelifish_ros`: a node that runs the pipeline on a PointCloud2 stream posed by
 TF (a deskewed cloud preferred, e.g. FAST-LIO's), publishing the labelled scan and the keypoints with their ellipsoids (this
 scan's and the whole map).
 Build it with colcon from the workspace; see [ros/README.md](ros/README.md).
 
-## Evaluation
+## 📊 Evaluation
 
 `eval/` runs the paper's experiments: GS and MOS on SemanticKITTI and HeLiMOS, keypoint repeatability and
 registration on HeLiPR, and the runtime per scan. How to run them: [eval/README.md](eval/README.md).
 
-## Layout
+## 🗂️ Layout
 
 | path | what |
 |---|---|
@@ -215,3 +235,51 @@ registration on HeLiPR, and the runtime per scan. How to run them: [eval/README.
 | `python/gelifish/viz.py` | live viewer |
 | `ros/` | the ROS 2 package `gelifish_ros`: node, launch, parameters, RViz config |
 | `eval/` | the paper's experiments: a runner and config per experiment (`gs/`, `mos/`, `kp/`, `timing/`) |
+
+## 📚 Documentation
+
+| guide | what's in it |
+|---|---|
+| [ROS 2](ros/README.md) | the `gelifish_ros` node, launch, parameters, RViz |
+| [Evaluation](eval/README.md) | reproduce the paper's experiments |
+| [Configuration](config/gelifish.yaml) | every default, one section per lane |
+
+## 🙏 Acknowledgements
+
+Built on [**InLiER**](https://github.com/LTU-RAI/InLiER)'s keypoint detector. Evaluated on
+[**SemanticKITTI**](https://semantic-kitti.org), [**HeLiMOS**](https://sites.google.com/view/helimos) and
+[**HeLiPR**](https://sites.google.com/view/heliprdataset). The live viewer uses
+[**Iridescence**](https://github.com/koide3/iridescence).
+
+## 📝 Citation
+
+If you find **GeLiFiSH** useful in your research, please consider citing:
+
+```bibtex
+@article{stathoulopoulos2026gelifish,
+  author={Stathoulopoulos, Nikolaos and Nikolakopoulos, George},
+  title={{Recursive LiDAR Keypoint Estimation with Ground and Moving Object Segmentation}},
+  journal={arXiv preprint arXiv:2611.30402},
+  year={2026}
+}
+```
+
+or the keypoint detector it builds on, **InLiER**:
+
+```bibtex
+@article{stathoulopoulos2026inlier,
+  author={Stathoulopoulos, Nikolaos and Nikolakopoulos, George},
+  journal={IEEE Robotics and Automation Letters},
+  title={{InLiER: Learning-Free Heterogeneous LiDAR Place Recognition via Intermediate Mixed-Radix Structural Keypoint Tokenization}},
+  year={2026},
+  volume={11},
+  number={10},
+  pages={11275-11282},
+  doi={10.1109/LRA.2026.3723737}
+}
+```
+
+## 📬 Contact
+
+Questions or issues: [niksta@ltu.se](mailto:niksta@ltu.se) or open an issue
+[here](https://github.com/LTU-RAI/GeLiFiSH/issues).
