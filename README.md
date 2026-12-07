@@ -68,6 +68,8 @@ average keypoint repeatability among the compared detectors.
 
 ## 📰 Latest News
 
+- **[2026-12-07]** 🎉 The code is **live**: v1.0.0 is released with the C++ core, Python bindings, ROS 2 node and evaluation scripts.
+- **[2026-12-07]** 🏷️ Tag [`iv27`](https://github.com/LTU-RAI/GeLiFiSH/tree/iv27) reproduces the paper results.
 - **[2026-11-14]** 📤 The paper is **submitted**, and the preprint is on [arXiv](https://arxiv.org/abs/2611.30402).
 
 ## 🚀 Quickstart
