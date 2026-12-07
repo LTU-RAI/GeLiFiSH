@@ -46,26 +46,6 @@ or set `cloud_topic` / `world_frame` in a copy of `config/gelifish.yaml` and pas
 
 The labels are per point of the preprocessed scan, not of the input cloud. A topic nobody subscribes to is not built.
 
-## Terminal
-
-At startup the node prints the GeLiFiSH banner: the version, its own parameters, then the pipeline's starred (⭐)
-fields as in use.
-Run from a terminal (`ros2 launch` or `ros2 run`), the node draws a live table there, redrawn in place every
-`log_period` seconds: the scans so far, the skipped ones, the rate and mean time per scan, then one row per recent
-scan (points, voxels, ground, moving, the keypoint counters, the time per lane), as many rows as the window is tall,
-the least important columns left out when it is narrow. It is the table of `python -m gelifish.run`. It is written
-to the terminal itself (`/dev/tty`), so launch's line prefixes do not touch it; other nodes' output in the same
-terminal is overwritten at the next redraw. Its first draw scrolls the banner into the terminal's scrollback.
-
-With `log_table: false`, or without a terminal (a service, a test), the node logs one line every `log_period`
-instead: the scan rate, the mean time per scan and the skipped scans since the last line, then the last scan's
-summary
-
-    <rate> Hz, mean <ms> ms, <n> skipped | scan <k> | <n> points, <n> voxels | ground <n> | moving <n> |
-    keypoints <n> detected, <n> matched, <n> tracks, <n> persistent | <ms> ms (preprocess <ms>, ground <ms>, mos <ms>, keypoints <ms>)
-
-(one line). `moving` is left out with `mos.enabled: false`, the keypoint counts with `keypoints.enabled: false`.
-
 ## Parameters
 
 `config/gelifish.yaml`: the node's parameters, then every field of the pipeline as `section.key`
