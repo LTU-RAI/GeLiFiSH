@@ -9,111 +9,26 @@ end with the mean time per scan.  ``--viz`` also draws it in the live viewer (th
 from __future__ import annotations
 
 import argparse
-import shutil
 import sys
-import time
-from collections import deque
 from pathlib import Path
 
 from gelifish import config
 from gelifish.io import Sequence
 from gelifish.pipeline import Gelifish, Scan
-
-# The table's columns in display order: header, group (a rule between groups), keep priority (the lowest numbers
-# stay when the window is narrow), and the cell from (report, ground, moving).
-COLUMNS = (
-    ("scan", 0, 0, lambda r, g, m: str(r.scan_index)),
-    ("points", 1, 9, lambda r, g, m: str(r.n_points_in)),
-    ("voxels", 1, 8, lambda r, g, m: str(r.n_points_voxelized)),
-    ("ground", 2, 2, lambda r, g, m: str(g)),
-    ("moving", 2, 3, lambda r, g, m: "-" if m is None else str(m)),
-    ("detected", 3, 6, lambda r, g, m: _kp(r, "n_detections")),
-    ("matched", 3, 7, lambda r, g, m: _kp(r, "n_matched")),
-    ("tracks", 3, 5, lambda r, g, m: _kp(r, "n_tracks")),
-    ("persistent", 3, 4, lambda r, g, m: _kp(r, "n_persistent")),
-    ("ms", 4, 1, lambda r, g, m: f"{r.dt_ms:.1f}"),
-    ("pre", 4, 10, lambda r, g, m: _lane(r, "preprocess")),
-    ("gs", 4, 11, lambda r, g, m: _lane(r, "ground")),
-    ("mos", 4, 12, lambda r, g, m: _lane(r, "mos")),
-    ("kp", 4, 13, lambda r, g, m: _lane(r, "keypoints")),
-)
+from gelifish.table import Table
 
 
-def _kp(r, attr: str) -> str:
-    return "-" if r.keypoints is None else str(getattr(r.keypoints, attr))
-
-
-def _lane(r, name: str) -> str:
-    return f"{1e3 * r.lanes.get(name, 0.0):.1f}"
-
-
-def _clock(s: float) -> str:
-    s = int(s)
-    return f"{s // 3600}:{s // 60 % 60:02d}:{s % 60:02d}" if s >= 3600 else f"{s // 60}:{s % 60:02d}"
-
-
-class Table:
-    """The live terminal table: :meth:`add` a scan's row, :meth:`draw` the screen (at most every ``period`` s
-    unless forced)."""
-
-    def __init__(self, title: str, total: int, period: float = 0.25) -> None:
-        self.title, self.total, self.period = title, total, period
-        self.rows: deque = deque(maxlen=1000)
-        self.read, self.done, self.ms, self.t0, self.drawn = 0, 0, 0.0, time.monotonic(), 0.0
-        sys.stdout.write("\033[?25l\033[2J")             # hide the cursor, clear the screen
-
-    def add(self, report, ground: int, moving) -> None:
-        self.rows.append([cell(report, ground, moving) for _h, _g, _p, cell in COLUMNS])
-        self.done, self.ms = self.done + 1, self.ms + report.dt_ms
-
-    def step(self) -> None:                               # a scan read (processed or not)
-        self.read += 1
-
-    def draw(self, force: bool = False) -> None:
-        now = time.monotonic()
-        if not force and now - self.drawn < self.period:
-            return
-        self.drawn = now
-        w, h = shutil.get_terminal_size()
-        read, el = self.read, now - self.t0
-        rate = read / el if el > 0 else 0.0
-        frac = read / self.total if self.total else 0.0
-        eta = _clock((self.total - read) / rate) if rate > 0 and self.total else "-"
-        stats = (f" {read}/{self.total} {100 * frac:3.0f}%  {rate:.1f} scans/s  "
-                 f"elapsed {_clock(el)}  eta {eta}  mean {self.ms / max(self.done, 1):.1f} ms/scan")
-        bar_w = max(0, min(40, w - len(stats) - 2))
-        fill = int(round(bar_w * frac))
-        lines = [self.title, ("[" + "#" * fill + "." * (bar_w - fill) + "]" if bar_w else "") + stats, ""]
-
-        # Columns: drop the highest priority numbers until the table fits the width.
-        keep = list(range(len(COLUMNS)))
-        n_rows = max(1, h - len(lines) - 3)
-        shown = list(self.rows)[-n_rows:]
-        width = [max([len(COLUMNS[j][0])] + [len(r[j]) for r in shown]) for j in range(len(COLUMNS))]
-
-        def total(ks):
-            return sum(width[j] for j in ks) + sum(3 if COLUMNS[a][1] != COLUMNS[b][1] else 2
-                                                    for a, b in zip(ks, ks[1:]))
-        while len(keep) > 1 and total(keep) > w:
-            keep.remove(max(keep, key=lambda j: COLUMNS[j][2]))
-
-        def row(cells):
-            out = ""
-            for i, j in enumerate(keep):
-                if i:
-                    out += " │ " if COLUMNS[keep[i - 1]][1] != COLUMNS[j][1] else "  "
-                out += cells[j].rjust(width[j])
-            return out
-        lines.append(row([c[0] for c in COLUMNS]))
-        lines.append("─" * min(w, total(keep)))
-        lines += [row(r) for r in shown]
-        sys.stdout.write("\033[H" + "\n".join(ln[:w] + "\033[K" for ln in lines) + "\033[J")
-        sys.stdout.flush()
-
-    def close(self) -> None:
-        self.draw(force=True)
-        sys.stdout.write("\033[?25h\n")                  # show the cursor
-        sys.stdout.flush()
+def stats(report, ground: int, moving) -> dict:
+    """A scan's row of the table (:data:`gelifish.table.KEYS`)."""
+    kp, lanes = report.keypoints, report.lanes
+    d = {"scan": report.scan_index, "points": report.n_points_in, "voxels": report.n_points_voxelized,
+         "ground": ground, "moving": moving, "ms": report.dt_ms}
+    for k, name in (("detected", "n_detections"), ("matched", "n_matched"), ("tracks", "n_tracks"),
+                    ("persistent", "n_persistent")):
+        d[k] = None if kp is None else getattr(kp, name)
+    for lane in ("preprocess", "ground", "mos", "keypoints"):
+        d[f"{lane}_ms"] = 1e3 * lanes.get(lane, 0.0)
+    return d
 
 
 def main(argv=None, viz: bool = False) -> None:
@@ -153,7 +68,7 @@ def main(argv=None, viz: bool = False) -> None:
                 n, ms = n + 1, ms + report.dt_ms
                 if table:
                     moving = int(est.moving_labels().sum()) if cfg.mos.enabled else None
-                    table.add(report, int(est.ground_labels().sum()), moving)
+                    table.add(stats(report, int(est.ground_labels().sum()), moving))
                 elif a.log_every and report.scan_index % a.log_every == 0:
                     print(est.summary(), flush=True)
                 if v is not None and v.on_frame(report, stamp, T) is False:

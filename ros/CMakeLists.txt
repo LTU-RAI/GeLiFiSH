@@ -10,6 +10,7 @@ find_package(rclcpp_components REQUIRED)
 find_package(sensor_msgs REQUIRED)
 find_package(geometry_msgs REQUIRED)
 find_package(visualization_msgs REQUIRED)
+find_package(diagnostic_msgs REQUIRED)
 find_package(tf2 REQUIRED)
 find_package(tf2_ros REQUIRED)
 
@@ -26,6 +27,7 @@ target_link_libraries(gelifish_component
   ${sensor_msgs_TARGETS}
   ${geometry_msgs_TARGETS}
   ${visualization_msgs_TARGETS}
+  ${diagnostic_msgs_TARGETS}
   tf2::tf2
   tf2_ros::tf2_ros)
 rclcpp_components_register_node(gelifish_component
@@ -37,5 +39,9 @@ install(TARGETS gelifish_component
   LIBRARY DESTINATION lib
   RUNTIME DESTINATION bin)
 install(DIRECTORY launch config rviz DESTINATION share/${PROJECT_NAME})
+# The monitor, with the Python package's table module beside it (standard library only: no pip install needed).
+install(PROGRAMS scripts/monitor.py DESTINATION lib/${PROJECT_NAME} RENAME monitor)
+install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/../python/gelifish/table.py DESTINATION lib/${PROJECT_NAME}
+  RENAME gelifish_table.py)
 
 ament_package()

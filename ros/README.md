@@ -43,8 +43,19 @@ or set `cloud_topic` / `world_frame` in a copy of `config/gelifish.yaml` and pas
 | `~/keypoints` | PointCloud2 | `world_frame` | the persistent keypoints observed in this scan: `x y z`, `id`, `logodds`, `n_novel`, `shape_ok`, and `pos_*`, `shape_*`, `support_*` (the upper triangles xx xy xz yy yz zz of `Sigma_pos`, `Sigma_shape`, `Sigma_support`) |
 | `~/keypoints_global` | PointCloud2 | `world_frame` | every persistent keypoint so far (the map), same fields |
 | `~/markers`, `~/markers_global` | MarkerArray | `world_frame` | the ellipsoids of those keypoints (`marker_covariance` at `marker_sigma`), coloured by shape class: linear cyan, planar green, scatter orange |
+| `~/stats` | diagnostic_msgs/DiagnosticStatus | - | per scan: `scan`, `points`, `voxels`, `ground`, `moving`, `detected`, `matched`, `tracks`, `persistent` (counts) and `ms`, `preprocess_ms`, `ground_ms`, `mos_ms`, `keypoints_ms`, as key/value strings |
 
 The labels are per point of the preprocessed scan, not of the input cloud. A topic nobody subscribes to is not built.
+
+## Monitor
+
+    ros2 run gelifish_ros monitor [--topic /gelifish/stats]
+
+draws a live table of `~/stats` in its own terminal, redrawn in place: the scan rate, elapsed time and mean time
+per scan, then one row per recent scan (as many as the window is tall; the least important columns go when it is
+narrow). It is the same table as `python -m gelifish.run` (`python/gelifish/table.py`, installed beside it).
+
+## Log
 
 Every `log_period` seconds the node logs the scan rate, the mean time per scan and the skipped scans since the last
 line, then the last scan's summary:

@@ -4,7 +4,8 @@
 // tf_timeout), Pipeline::update, then the outputs.  ~/scan: the preprocessed scan (one centroid per voxel, sensor
 // frame) with its ground and moving labels; ~/ground, ~/moving: those points alone (optional); ~/keypoints: the
 // persistent keypoints observed in this scan, ~/keypoints_global: all of them (world_frame); ~/markers,
-// ~/markers_global: their covariance ellipsoids.  A topic nobody listens to is not built.  The configuration is read once at startup (every field a `section.key` parameter).
+// ~/markers_global: their covariance ellipsoids; ~/stats: the scan's counts and times (for `ros2 run gelifish_ros
+// monitor`).  A topic nobody listens to is not built.  The configuration is read once at startup (every field a `section.key` parameter).
 #include <chrono>
 #include <cstdint>
 #include <memory>
@@ -13,6 +14,7 @@
 #include <vector>
 
 #include <Eigen/Geometry>
+#include <diagnostic_msgs/msg/diagnostic_status.hpp>
 #include <rclcpp/rclcpp.hpp>
 #include <rclcpp_components/register_node_macro.hpp>
 #include <sensor_msgs/msg/point_cloud2.hpp>
@@ -56,6 +58,7 @@ class GelifishNode : public rclcpp::Node {
     kp_global_pub_ = create_publisher<sensor_msgs::msg::PointCloud2>("~/keypoints_global", 10);
     marker_pub_ = create_publisher<MarkerArray>("~/markers", 10);
     marker_global_pub_ = create_publisher<MarkerArray>("~/markers_global", 10);
+    stats_pub_ = create_publisher<diagnostic_msgs::msg::DiagnosticStatus>("~/stats", 10);
     // Best effort (SensorDataQoS) matches a sensor driver's publisher; reliable keeps every scan of a reliable
     // publisher (a bag, a replay), which best effort can drop when a cloud is several MB.
     const rclcpp::QoS qos = reliable ? rclcpp::QoS(rclcpp::KeepLast(10)).reliable() : rclcpp::SensorDataQoS();
@@ -110,20 +113,23 @@ class GelifishNode : public rclcpp::Node {
     const gelifish::Report rep = pipe_->update(xyz_.data(), xyz_.size() / 3, 3, T, stamp);
     ++processed_;
     dt_ms_ += rep.dt_ms;
-    publish(msg.header, rep.scan_index);
+    publish(msg.header, rep);
   }
 
-  void publish(const std_msgs::msg::Header& sensor_header, std::int64_t k) {
+  void publish(const std_msgs::msg::Header& sensor_header, const gelifish::Report& rep) {
+    const std::int64_t k = rep.scan_index;
     const bool want_scan = scan_pub_->get_subscription_count() > 0;
     const bool want_ground = ground_pub_ && ground_pub_->get_subscription_count() > 0;
     const bool want_moving = moving_pub_ && moving_pub_->get_subscription_count() > 0;
-    if (want_scan || want_ground || want_moving) {
+    const bool want_stats = stats_pub_->get_subscription_count() > 0;
+    if (want_scan || want_ground || want_moving || want_stats) {
       const std::vector<double>& P = pipe_->scan();
       const auto ground = pipe_->ground_labels();
       const auto moving = cfg_.mos.enabled ? pipe_->moving_labels() : std::vector<std::uint8_t>{};
       if (want_scan) scan_pub_->publish(scan_cloud(sensor_header, P, ground, moving));
       if (want_ground) ground_pub_->publish(subset_cloud(sensor_header, P, ground));
       if (want_moving && !moving.empty()) moving_pub_->publish(subset_cloud(sensor_header, P, moving));
+      if (want_stats) stats_pub_->publish(stats(rep, ground, moving));
     }
     if (!cfg_.keypoints.enabled) return;
     std_msgs::msg::Header world_header = sensor_header;
@@ -142,6 +148,43 @@ class GelifishNode : public rclcpp::Node {
       if (marker_global_pub_->get_subscription_count() > 0)
         marker_global_pub_->publish(markers(world_header, K, keep));
     }
+  }
+
+  // The scan's row of the monitor's table (the keys of gelifish/table.py; moving and the keypoint counts left out
+  // when that lane is off).
+  diagnostic_msgs::msg::DiagnosticStatus stats(const gelifish::Report& r, const std::vector<std::uint8_t>& ground,
+                                               const std::vector<std::uint8_t>& moving) const {
+    diagnostic_msgs::msg::DiagnosticStatus s;
+    s.level = diagnostic_msgs::msg::DiagnosticStatus::OK;
+    s.name = get_fully_qualified_name();
+    const auto put = [&s](const char* key, const std::string& value) {
+      diagnostic_msgs::msg::KeyValue kv;
+      kv.key = key;
+      kv.value = value;
+      s.values.push_back(kv);
+    };
+    const auto count = [](const std::vector<std::uint8_t>& v) {
+      std::int64_t n = 0;
+      for (const auto x : v) n += x;
+      return std::to_string(n);
+    };
+    put("scan", std::to_string(r.scan_index));
+    put("points", std::to_string(r.n_points_in));
+    put("voxels", std::to_string(r.n_points_voxelized));
+    put("ground", count(ground));
+    if (cfg_.mos.enabled) put("moving", count(moving));
+    if (r.keypoints) {
+      put("detected", std::to_string(r.keypoints->n_detections));
+      put("matched", std::to_string(r.keypoints->n_matched));
+      put("tracks", std::to_string(r.keypoints->n_tracks));
+      put("persistent", std::to_string(r.keypoints->n_persistent));
+    }
+    put("ms", std::to_string(r.dt_ms));
+    put("preprocess_ms", std::to_string(1e3 * r.lanes.preprocess));
+    put("ground_ms", std::to_string(1e3 * r.lanes.ground));
+    put("mos_ms", std::to_string(1e3 * r.lanes.mos));
+    put("keypoints_ms", std::to_string(1e3 * r.lanes.keypoints));
+    return s;
   }
 
   // The kept keypoints' ellipsoids (marker_covariance at marker_sigma), coloured by shape class; the previous
@@ -199,6 +242,7 @@ class GelifishNode : public rclcpp::Node {
   rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::SharedPtr scan_pub_, ground_pub_, moving_pub_, kp_pub_,
       kp_global_pub_;
   rclcpp::Publisher<MarkerArray>::SharedPtr marker_pub_, marker_global_pub_;
+  rclcpp::Publisher<diagnostic_msgs::msg::DiagnosticStatus>::SharedPtr stats_pub_;
   rclcpp::TimerBase::SharedPtr stats_timer_;
 
   std::vector<double> xyz_;
