@@ -1,11 +1,12 @@
-// The startup banner: the logo, what GeLiFiSH is, the version, then every configuration field in use (the
-// `for_each_field` lists of config.hpp), one section at a time in as many columns as the width holds.  The Python
+// The startup banner: the logo, what GeLiFiSH is, the version, then the configuration's most important fields (the
+// ones config/gelifish.yaml stars) as in use, one section at a time in as many columns as the width holds.  The Python
 // runner and the ROS node print it when they start.
 #pragma once
 
 #include <algorithm>
 #include <cstdio>
 #include <optional>
+#include <set>
 #include <string>
 #include <type_traits>
 #include <utility>
@@ -33,6 +34,19 @@ inline const std::vector<std::string>& logo() {
 }
 
 namespace detail {
+
+// `section.key` of the fields config/gelifish.yaml marks with a star (the most important to tune).
+inline const std::set<std::string>& starred() {
+  static const std::set<std::string> keys{
+      "preprocess.min_range", "preprocess.max_range", "preprocess.voxel", "ground.voxel",
+      "ground.cell_size", "ground.radius", "ground.low_band", "ground.step",
+      "ground.band", "ground.wall_need", "ground.delta", "mos.delay",
+      "mos.votes", "mos.vote_frac", "mos.margin", "mos.history",
+      "mos.voxel_tol", "mos.grow_frac", "mos.voxel_size", "mos.voxel_range",
+      "keypoints.tau_logodds", "keypoints.l_hit", "keypoints.l_miss", "keypoints.m_min_novel",
+      "keypoints.novel_frac"};
+  return keys;
+}
 
 template <class V>
 std::string banner_value(const V& v) {
@@ -68,7 +82,7 @@ inline void banner_grid(const std::vector<std::pair<std::string, std::string>>& 
 
 }  // namespace detail
 
-// The banner for `cfg`, at most `width` columns wide.  `extra`: the caller's own settings (the runner's sequence,
+// The banner for `cfg` (its starred fields), at most `width` columns wide.  `extra`: the caller's own settings (the runner's sequence,
 // the node's topics), printed first under `extra_title`.
 inline std::string banner(const Config& cfg, int width = 100,
                           const std::vector<std::pair<std::string, std::string>>& extra = {},
@@ -89,8 +103,11 @@ inline std::string banner(const Config& cfg, int width = 100,
     const auto& sec = cfg.*sec_member;
     std::vector<std::pair<std::string, std::string>> kv;
     std::decay_t<decltype(sec)>::for_each_field(
-        [&](const char* key, auto member) { kv.emplace_back(key, detail::banner_value(sec.*member)); });
-    section(name, kv);
+        [&](const char* key, auto member) {
+          if (detail::starred().count(std::string(name) + "." + key))
+            kv.emplace_back(key, detail::banner_value(sec.*member));
+        });
+    if (!kv.empty()) section(name, kv);
   });
   return out + thick + "\n";
 }

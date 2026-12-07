@@ -111,7 +111,7 @@ void bind_config(py::module_& m) {
   m.attr("__version__") = version();
   m.def("banner", &banner, py::arg("cfg"), py::arg("width") = 100,
         py::arg("extra") = std::vector<std::pair<std::string, std::string>>{}, py::arg("extra_title") = "run",
-        "The startup banner: logo, version, then every field of `cfg`; `extra` (key, value) pairs first.");
+        "The startup banner: logo, version, then the starred fields of `cfg`; `extra` (key, value) pairs first.");
 }
 
 }  // namespace gelifish

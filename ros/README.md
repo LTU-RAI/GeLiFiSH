@@ -48,7 +48,8 @@ The labels are per point of the preprocessed scan, not of the input cloud. A top
 
 ## Terminal
 
-At startup the node prints the GeLiFiSH banner: the version, its own parameters, then every pipeline field in use.
+At startup the node prints the GeLiFiSH banner: the version, its own parameters, then the pipeline's starred (⭐)
+fields as in use.
 Run from a terminal (`ros2 launch` or `ros2 run`), the node draws a live table there, redrawn in place every
 `log_period` seconds: the scans so far, the skipped ones, the rate and mean time per scan, then one row per recent
 scan (points, voxels, ground, moving, the keypoint counters, the time per lane), as many rows as the window is tall,
