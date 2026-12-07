@@ -40,6 +40,7 @@ class GelifishNode : public rclcpp::Node {
     publish_moving_ = declare_parameter<bool>("publish_moving_cloud", false);
     marker_sigma_ = declare_parameter<double>("marker_sigma", 2.0);
     marker_covariance_ = declare_parameter<std::string>("marker_covariance", "support");
+    const double log_period = declare_parameter<double>("log_period", 1.0);
     const bool reliable = declare_parameter<bool>("input_reliable", false);
     if (marker_covariance_ != "support" && marker_covariance_ != "position")
       throw std::invalid_argument("marker_covariance must be 'support' or 'position'");
@@ -61,7 +62,8 @@ class GelifishNode : public rclcpp::Node {
     sub_ = create_subscription<sensor_msgs::msg::PointCloud2>(
         cloud_topic_, qos,
         [this](const sensor_msgs::msg::PointCloud2::ConstSharedPtr msg) { on_cloud(*msg); });
-    stats_timer_ = create_wall_timer(std::chrono::seconds(10), [this] { log_stats(); });
+    if (log_period > 0.0)
+      stats_timer_ = create_wall_timer(std::chrono::duration<double>(log_period), [this] { log_stats(); });
     RCLCPP_INFO(get_logger(), "gelifish: %s in %s -> ~/scan, ~/keypoints(_global), ~/markers(_global)%s%s",
                 cloud_topic_.c_str(), world_frame_.c_str(), publish_ground_ ? ", ~/ground" : "",
                 publish_moving_ ? ", ~/moving" : "");
@@ -107,10 +109,7 @@ class GelifishNode : public rclcpp::Node {
 
     const gelifish::Report rep = pipe_->update(xyz_.data(), xyz_.size() / 3, 3, T, stamp);
     ++processed_;
-    lanes_[0] += rep.lanes.preprocess;
-    lanes_[1] += rep.lanes.ground;
-    lanes_[2] += rep.lanes.mos;
-    lanes_[3] += rep.lanes.keypoints;
+    dt_ms_ += rep.dt_ms;
     publish(msg.header, rep.scan_index);
   }
 
@@ -174,16 +173,17 @@ class GelifishNode : public rclcpp::Node {
     return out;
   }
 
+  // Every log_period: the scans since the last line (rate, mean time, skipped) and the last scan's summary.
   void log_stats() {
-    if (processed_ == 0 && skipped_ == 0) return;
-    const double n = static_cast<double>(std::max<std::int64_t>(processed_ - logged_, 1));
-    RCLCPP_INFO(get_logger(),
-                "scans %lld processed, %lld skipped; last 10 s, ms per scan: preprocess %.1f, ground %.1f, mos %.1f, "
-                "keypoints %.1f",
-                static_cast<long long>(processed_), static_cast<long long>(skipped_), 1e3 * lanes_[0] / n,
-                1e3 * lanes_[1] / n, 1e3 * lanes_[2] / n, 1e3 * lanes_[3] / n);
+    const std::int64_t n = processed_ - logged_;
+    if (n == 0 && skipped_ == logged_skipped_) return;
+    const double period = std::chrono::duration<double>(std::chrono::steady_clock::now() - logged_at_).count();
+    RCLCPP_INFO(get_logger(), "%.1f Hz, mean %.1f ms, %lld skipped | %s", n / period, n ? dt_ms_ / n : 0.0,
+                static_cast<long long>(skipped_ - logged_skipped_), pipe_->summary().c_str());
     logged_ = processed_;
-    lanes_ = {0.0, 0.0, 0.0, 0.0};
+    logged_skipped_ = skipped_;
+    logged_at_ = std::chrono::steady_clock::now();
+    dt_ms_ = 0.0;
   }
 
   // parameters
@@ -203,8 +203,9 @@ class GelifishNode : public rclcpp::Node {
 
   std::vector<double> xyz_;
   std::optional<double> last_stamp_;
-  std::int64_t processed_ = 0, skipped_ = 0, logged_ = 0;
-  std::array<double, 4> lanes_{0.0, 0.0, 0.0, 0.0};
+  std::int64_t processed_ = 0, skipped_ = 0, logged_ = 0, logged_skipped_ = 0;
+  double dt_ms_ = 0.0;                                   // summed over the scans since the last log line
+  std::chrono::steady_clock::time_point logged_at_ = std::chrono::steady_clock::now();
 };
 
 }  // namespace gelifish_ros

@@ -169,6 +169,8 @@ sizes (keypoints, scan, buffer) and colour modes (keypoints: shape / height / ev
 buffer: grey / viridis / turbo / flat). Its settings are saved on exit to
 `~/.config/gelifish/viz.json` (`$XDG_CONFIG_HOME`) and restored on the next run; `--sigma` overrides the
 saved one.
+The terminal shows a progress bar and, every `--log-every` scans (10; 0 = never), the pipeline's summary
+line (`Gelifish.summary()`): points, ground and moving counts, keypoint counters and the time per lane.
 
 ## ROS 2
 

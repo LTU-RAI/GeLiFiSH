@@ -153,7 +153,37 @@ class Pipeline {
     rep.ground_z = plane.gz;
     rep.dt_ms = sec(t4 - t0) * 1e3;
     rep.lanes = LaneTimes{sec(t1 - t0), sec(t2 - t1), sec(t3 - t2), sec(t4 - t3)};
+    last_ = rep;
     return rep;
+  }
+
+  // One line on the last update, for a console log: its points, ground and moving counts, keypoint counters and
+  // times.  Counting the moving points labels the scan online if nothing asked for it yet (MOS caches it).
+  std::string summary() {
+    if (k_ < 0) return "no scan yet";
+    const Report& r = last_;
+    std::int64_t ground = 0;
+    for (const auto g : ground_labels()) ground += g;
+    char buf[512];
+    int n = std::snprintf(buf, sizeof buf, "scan %lld | %lld points, %lld voxels | ground %lld | ",
+                          static_cast<long long>(r.scan_index), static_cast<long long>(r.n_points_in),
+                          static_cast<long long>(r.n_points_voxelized), static_cast<long long>(ground));
+    std::string out(buf, n);
+    if (mos_ && cfg_.mos.enabled) {
+      std::int64_t moving = 0;
+      for (const auto m : moving_labels()) moving += m;
+      out += "moving " + std::to_string(moving) + " | ";
+    }
+    if (r.keypoints) {
+      const KeypointReport& kr = *r.keypoints;
+      n = std::snprintf(buf, sizeof buf, "keypoints %lld detected, %lld matched, %lld tracks, %lld persistent | ",
+                        static_cast<long long>(kr.n_detections), static_cast<long long>(kr.n_matched),
+                        static_cast<long long>(kr.n_tracks), static_cast<long long>(kr.n_persistent));
+      out.append(buf, n);
+    }
+    n = std::snprintf(buf, sizeof buf, "%.1f ms (preprocess %.1f, ground %.1f, mos %.1f, keypoints %.1f)", r.dt_ms,
+                      1e3 * r.lanes.preprocess, 1e3 * r.lanes.ground, 1e3 * r.lanes.mos, 1e3 * r.lanes.keypoints);
+    return out.append(buf, n);
   }
 
   // ---- Outputs, for the scan update() saw last (per point of scan()) ----
@@ -281,6 +311,7 @@ class Pipeline {
   std::vector<GateEvent> gate_events_;
   std::optional<std::array<double, 3>> good_;   // GS's last plane within the gate, sensor frame
   int held_ = 0;                                // scans it has been kept in a row since
+  Report last_;                                 // the last update's, for summary()
 };
 
 }  // namespace gelifish

@@ -627,6 +627,7 @@ def main(argv=None) -> None:
     from gelifish import config
     from gelifish.io import Sequence
     from gelifish.pipeline import Gelifish, Scan
+    from tqdm import tqdm
 
     ap = argparse.ArgumentParser(description="gelifish live viewer")
     ap.add_argument("--seq", type=Path, required=True,
@@ -635,16 +636,26 @@ def main(argv=None) -> None:
     ap.add_argument("--sigma", type=float, default=None,
                     help="covariance ellipsoids at this many standard deviations "
                          "(default: the panel's saved value, else 3)")
+    ap.add_argument("--log-every", type=int, default=10,
+                    help="print the pipeline's summary line every N scans (0 = never)")
     config.add_args(ap)
     a = ap.parse_args(argv)
     lo, _, hi = a.frames.partition("-")
+    start, stop = int(lo or 0), int(hi) + 1 if hi else None
     est = Gelifish(config.from_args(a))
     seq = Sequence(a.seq)
     v = Viewer(est, sigma=a.sigma, title=f"gelifish -- {seq.dir.name} {a.frames}")
-    for _k, P, T, stamp, _lab in seq.frames(int(lo or 0), int(hi) + 1 if hi else None):
-        if len(P) >= 3 and v.on_frame(est.update(Scan(points=P, T_ws=T, stamp=stamp)),
-                                      stamp, T) is False:
+    bar = tqdm(total=max(0, min(stop or len(seq), len(seq)) - start), unit="scan")
+    for _k, P, T, stamp, _lab in seq.frames(start, stop):
+        bar.update()
+        if len(P) < 3:
+            continue
+        report = est.update(Scan(points=P, T_ws=T, stamp=stamp))
+        if a.log_every and report.scan_index % a.log_every == 0:
+            bar.write(est.summary())
+        if v.on_frame(report, stamp, T) is False:
             break
+    bar.close()
     v.finish()
 
 

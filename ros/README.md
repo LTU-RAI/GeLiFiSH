@@ -46,6 +46,14 @@ or set `cloud_topic` / `world_frame` in a copy of `config/gelifish.yaml` and pas
 
 The labels are per point of the preprocessed scan, not of the input cloud. A topic nobody subscribes to is not built.
 
+Every `log_period` seconds the node logs the scan rate, the mean time per scan and the skipped scans since the last
+line, then the last scan's summary:
+
+    <rate> Hz, mean <ms> ms, <n> skipped | scan <k> | <n> points, <n> voxels | ground <n> | moving <n> |
+    keypoints <n> detected, <n> matched, <n> tracks, <n> persistent | <ms> ms (preprocess <ms>, ground <ms>, mos <ms>, keypoints <ms>)
+
+(one line in the log). `moving` is left out with `mos.enabled: false`, the keypoint counts with `keypoints.enabled: false`.
+
 ## Parameters
 
 `config/gelifish.yaml`: the node's parameters, then every field of the pipeline as `section.key`

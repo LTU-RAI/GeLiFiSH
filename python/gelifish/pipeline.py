@@ -112,6 +112,11 @@ class Gelifish:
         """The preprocessed scan of the last update, sensor frame."""
         return self._p.scan
 
+    def summary(self) -> str:
+        """One line on the last update for a console log: points, ground and moving counts, keypoint
+        counters and times."""
+        return self._p.summary()
+
     def ground_labels(self, delta: Optional[float] = None) -> np.ndarray:
         """GS: True where a point lies less than ``delta`` (``ground.delta``) above its column's
         patch, else the plane, and is not the foot of a wall."""

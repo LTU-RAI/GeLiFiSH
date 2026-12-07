@@ -65,6 +65,7 @@ void bind_pipeline(py::module_& m) {
             return a;
           },
           "The preprocessed scan of the last update, (V, 3), sensor frame.")
+      .def("summary", &Pipeline::summary)
       .def("ground_labels", [](const Pipeline& p, std::optional<double> delta) { return to_bools(p.ground_labels(delta)); },
            py::arg("delta") = py::none())
       .def("moving_labels", [](Pipeline& p) { return to_bools(p.moving_labels()); })
