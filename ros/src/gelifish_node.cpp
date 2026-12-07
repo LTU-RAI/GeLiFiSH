@@ -3,7 +3,7 @@
 // Per cloud: x y z in its own (sensor) frame, the pose world_frame <- cloud frame at its stamp (TF, waiting up to
 // tf_timeout), Pipeline::update, then the outputs.  ~/scan: the preprocessed scan (one centroid per voxel, sensor
 // frame) with its ground and moving labels; ~/ground, ~/moving: those points alone (optional); ~/keypoints: the
-// persistent keypoints in world_frame; ~/markers: keypoint ellipsoids and GS's ground patch.  A cloud nobody listens
+// persistent keypoints observed in this scan, ~/keypoints_global: all of them (world_frame).  A cloud nobody listens
 // to is not built.  The configuration is read once at startup (every field a `section.key` parameter).
 #include <chrono>
 #include <cstdint>
@@ -19,16 +19,12 @@
 #include <tf2/exceptions.h>
 #include <tf2_ros/buffer.h>
 #include <tf2_ros/transform_listener.h>
-#include <visualization_msgs/msg/marker_array.hpp>
 
 #include "gelifish/pipeline/pipeline.hpp"
 #include "messages.hpp"
 #include "params.hpp"
 
 namespace gelifish_ros {
-
-using visualization_msgs::msg::Marker;
-using visualization_msgs::msg::MarkerArray;
 
 class GelifishNode : public rclcpp::Node {
  public:
@@ -38,14 +34,7 @@ class GelifishNode : public rclcpp::Node {
     tf_timeout_ = declare_parameter<double>("tf_timeout", 0.1);
     publish_ground_ = declare_parameter<bool>("publish_ground_cloud", false);
     publish_moving_ = declare_parameter<bool>("publish_moving_cloud", false);
-    publish_markers_ = declare_parameter<bool>("publish_markers", true);
-    marker_sigma_ = declare_parameter<double>("marker_sigma", 2.0);
-    marker_covariance_ = declare_parameter<std::string>("marker_covariance", "support");
-    marker_window_ = declare_parameter<std::int64_t>("marker_window", 50);
-    keypoints_window_ = declare_parameter<std::int64_t>("keypoints_window", 0);
     const bool reliable = declare_parameter<bool>("input_reliable", false);
-    if (marker_covariance_ != "support" && marker_covariance_ != "position")
-      throw std::invalid_argument("marker_covariance must be 'support' or 'position'");
     cfg_ = load_config(*this);
     pipe_ = std::make_unique<gelifish::Pipeline>(cfg_);   // validates the configuration
 
@@ -55,7 +44,7 @@ class GelifishNode : public rclcpp::Node {
     if (publish_ground_) ground_pub_ = create_publisher<sensor_msgs::msg::PointCloud2>("~/ground", 10);
     if (publish_moving_) moving_pub_ = create_publisher<sensor_msgs::msg::PointCloud2>("~/moving", 10);
     kp_pub_ = create_publisher<sensor_msgs::msg::PointCloud2>("~/keypoints", 10);
-    if (publish_markers_) marker_pub_ = create_publisher<MarkerArray>("~/markers", 10);
+    kp_global_pub_ = create_publisher<sensor_msgs::msg::PointCloud2>("~/keypoints_global", 10);
     // Best effort (SensorDataQoS) matches a sensor driver's publisher; reliable keeps every scan of a reliable
     // publisher (a bag, a replay), which best effort can drop when a cloud is several MB.
     const rclcpp::QoS qos = reliable ? rclcpp::QoS(rclcpp::KeepLast(10)).reliable() : rclcpp::SensorDataQoS();
@@ -63,9 +52,9 @@ class GelifishNode : public rclcpp::Node {
         cloud_topic_, qos,
         [this](const sensor_msgs::msg::PointCloud2::ConstSharedPtr msg) { on_cloud(*msg); });
     stats_timer_ = create_wall_timer(std::chrono::seconds(10), [this] { log_stats(); });
-    RCLCPP_INFO(get_logger(), "gelifish: %s in %s -> ~/scan, ~/keypoints%s%s%s", cloud_topic_.c_str(),
-                world_frame_.c_str(), publish_ground_ ? ", ~/ground" : "", publish_moving_ ? ", ~/moving" : "",
-                publish_markers_ ? ", ~/markers" : "");
+    RCLCPP_INFO(get_logger(), "gelifish: %s in %s -> ~/scan, ~/keypoints, ~/keypoints_global%s%s",
+                cloud_topic_.c_str(), world_frame_.c_str(), publish_ground_ ? ", ~/ground" : "",
+                publish_moving_ ? ", ~/moving" : "");
   }
 
  private:
@@ -130,64 +119,16 @@ class GelifishNode : public rclcpp::Node {
     if (!cfg_.keypoints.enabled) return;
     std_msgs::msg::Header world_header = sensor_header;
     world_header.frame_id = world_frame_;
-    if (kp_pub_->get_subscription_count() > 0) {
-      const auto K = recent(k, keypoints_window_);
-      kp_pub_->publish(keypoint_cloud(world_header, K.first, K.second));
+    if (kp_pub_->get_subscription_count() > 0) {          // observed in this scan (tracks retired before it skipped)
+      const gelifish::Keypoints K = pipe_->keypoints_world(true, k);
+      std::vector<std::uint8_t> keep(K.size());
+      for (std::size_t i = 0; i < K.size(); ++i) keep[i] = K.last_scan[i] == k;
+      kp_pub_->publish(keypoint_cloud(world_header, K, keep));
     }
-    if (marker_pub_ && marker_pub_->get_subscription_count() > 0) marker_pub_->publish(markers(world_header, k));
-  }
-
-  // The persistent keypoints in the world frame observed within the last `window` scans (all with window 0), and
-  // which of them to keep.
-  std::pair<gelifish::Keypoints, std::vector<std::uint8_t>> recent(std::int64_t k, std::int64_t window) const {
-    const std::optional<std::int64_t> since = window > 0 ? std::optional<std::int64_t>(k - window) : std::nullopt;
-    gelifish::Keypoints K = pipe_->keypoints_world(true, since);
-    std::vector<std::uint8_t> keep(K.size(), 1);
-    if (since) {
-      for (std::size_t i = 0; i < K.size(); ++i) keep[i] = K.last_scan[i] >= *since;
+    if (kp_global_pub_->get_subscription_count() > 0) {
+      const gelifish::Keypoints K = pipe_->keypoints_world(true);
+      kp_global_pub_->publish(keypoint_cloud(world_header, K, std::vector<std::uint8_t>(K.size(), 1)));
     }
-    return {std::move(K), std::move(keep)};
-  }
-
-  MarkerArray markers(const std_msgs::msg::Header& h, std::int64_t k) const {
-    MarkerArray out;
-    Marker clear;
-    clear.header = h;
-    clear.action = Marker::DELETEALL;
-    out.markers.push_back(clear);
-    const auto [K, keep] = recent(k, marker_window_);
-    const std::vector<double>& S = marker_covariance_ == "support" ? K.Sigma_support : K.Sigma_pos;
-    std::int32_t id = 0;
-    for (std::size_t i = 0; i < K.size(); ++i) {
-      if (!keep[i]) continue;
-      Marker m;
-      m.header = h;
-      m.ns = "keypoints";
-      m.id = id++;
-      m.action = Marker::ADD;
-      ellipsoid(&K.p[3 * i], &S[9 * i], marker_sigma_, m);
-      const auto c = shape_color(&K.Sigma_shape[9 * i], K.shape_ok[i] != 0);
-      m.color.r = c[0];
-      m.color.g = c[1];
-      m.color.b = c[2];
-      m.color.a = 0.6f;
-      out.markers.push_back(m);
-    }
-    Marker g;
-    g.header = h;
-    g.ns = "ground";
-    g.id = 0;
-    g.action = Marker::ADD;
-    g.type = Marker::TRIANGLE_LIST;
-    g.pose.orientation.w = 1.0;
-    g.scale.x = g.scale.y = g.scale.z = 1.0;
-    g.color.r = 0.30f;
-    g.color.g = 0.75f;
-    g.color.b = 0.35f;
-    g.color.a = 0.35f;
-    g.points = ground_patch(*pipe_, cfg_.ground.radius, 1.0);
-    if (!g.points.empty()) out.markers.push_back(g);
-    return out;
   }
 
   void log_stats() {
@@ -203,18 +144,17 @@ class GelifishNode : public rclcpp::Node {
   }
 
   // parameters
-  std::string cloud_topic_, world_frame_, marker_covariance_;
-  double tf_timeout_ = 0.1, marker_sigma_ = 2.0;
-  bool publish_ground_ = false, publish_moving_ = false, publish_markers_ = true;
-  std::int64_t marker_window_ = 50, keypoints_window_ = 0;
+  std::string cloud_topic_, world_frame_;
+  double tf_timeout_ = 0.1;
+  bool publish_ground_ = false, publish_moving_ = false;
   gelifish::Config cfg_;
 
   std::unique_ptr<gelifish::Pipeline> pipe_;
   std::unique_ptr<tf2_ros::Buffer> tf_buffer_;
   std::unique_ptr<tf2_ros::TransformListener> tf_listener_;
   rclcpp::Subscription<sensor_msgs::msg::PointCloud2>::SharedPtr sub_;
-  rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::SharedPtr scan_pub_, ground_pub_, moving_pub_, kp_pub_;
-  rclcpp::Publisher<MarkerArray>::SharedPtr marker_pub_;
+  rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::SharedPtr scan_pub_, ground_pub_, moving_pub_, kp_pub_,
+      kp_global_pub_;
   rclcpp::TimerBase::SharedPtr stats_timer_;
 
   std::vector<double> xyz_;

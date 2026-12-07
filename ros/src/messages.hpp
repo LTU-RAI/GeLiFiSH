@@ -1,10 +1,6 @@
-// Message conversions of the GeLiFiSH node: x y z out of any PointCloud2 layout, the clouds it publishes, and the
-// RViz markers (keypoint ellipsoids coloured by shape class, GS's ground patch), as the Python viewer draws them.
+// Message conversions of the GeLiFiSH node: x y z out of any PointCloud2 layout and the clouds it publishes.
 #pragma once
 
-#include <algorithm>
-#include <array>
-#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <initializer_list>
@@ -12,11 +8,8 @@
 #include <utility>
 #include <vector>
 
-#include <Eigen/Dense>
-#include <geometry_msgs/msg/point.hpp>
 #include <sensor_msgs/msg/point_cloud2.hpp>
 #include <sensor_msgs/msg/point_field.hpp>
-#include <visualization_msgs/msg/marker.hpp>
 
 #include "gelifish/pipeline/pipeline.hpp"
 
@@ -176,78 +169,6 @@ inline PointCloud2 keypoint_cloud(const std_msgs::msg::Header& h, const gelifish
     ++j;
   }
   return std::move(b.msg());
-}
-
-// The viewer's shape classes: an untrusted neighbourhood is scatter, then linearity (l2 - l1) / l2 > 0.6 is linear,
-// then planarity (l1 - l0) / l2 > 0.5 planar (l0 <= l1 <= l2 the eigenvalues of Sigma_shape).
-inline std::array<float, 3> shape_color(const double* Sigma_shape, bool trusted) {
-  static constexpr std::array<float, 3> kLinear{0.20f, 0.85f, 0.95f}, kPlanar{0.35f, 0.90f, 0.40f},
-      kScatter{0.95f, 0.60f, 0.20f};
-  if (!trusted) return kScatter;
-  const Eigen::Matrix3d M = Eigen::Map<const Eigen::Matrix<double, 3, 3, Eigen::RowMajor>>(Sigma_shape);
-  const Eigen::Vector3d l = Eigen::SelfAdjointEigenSolver<Eigen::Matrix3d>(M, Eigen::EigenvaluesOnly).eigenvalues();
-  if (!(l[2] > 1e-12)) return kScatter;
-  if ((l[2] - l[1]) / l[2] > 0.6) return kLinear;
-  if ((l[1] - l[0]) / l[2] > 0.5) return kPlanar;
-  return kScatter;
-}
-
-// A SPHERE marker shaped as the covariance S (row-major 3x3) at p, `k` standard deviations along its axes.
-inline void ellipsoid(const double* p, const double* S, double k, visualization_msgs::msg::Marker& m) {
-  const Eigen::Matrix3d M = Eigen::Map<const Eigen::Matrix<double, 3, 3, Eigen::RowMajor>>(S);
-  const Eigen::SelfAdjointEigenSolver<Eigen::Matrix3d> es(M);
-  Eigen::Matrix3d V = es.eigenvectors();
-  if (V.determinant() < 0.0) V.col(0) *= -1.0;            // a rotation, not a reflection
-  const Eigen::Quaterniond q(V);
-  const Eigen::Vector3d l = es.eigenvalues().cwiseMax(1e-12);
-  m.type = visualization_msgs::msg::Marker::SPHERE;
-  m.pose.position.x = p[0];
-  m.pose.position.y = p[1];
-  m.pose.position.z = p[2];
-  m.pose.orientation.w = q.w();
-  m.pose.orientation.x = q.x();
-  m.pose.orientation.y = q.y();
-  m.pose.orientation.z = q.z();
-  m.scale.x = 2.0 * k * std::sqrt(l[0]);
-  m.scale.y = 2.0 * k * std::sqrt(l[1]);
-  m.scale.z = 2.0 * k * std::sqrt(l[2]);
-}
-
-// GS's plane over the footprint it is supported on, as triangles in the world frame (the viewer's
-// ground_patch_world): its coarse voxels of the last scan within `radius` and 0.25 m of the plane, rasterized on
-// `cell` cells, one quad per occupied cell lifted onto the plane.
-inline std::vector<geometry_msgs::msg::Point> ground_patch(gelifish::Pipeline& pipe, double radius, double cell) {
-  std::vector<geometry_msgs::msg::Point> tri;
-  const auto& origin = pipe.origin();
-  if (!origin) return tri;
-  const gelifish::GroundSegmenter& gs = pipe.ground();
-  const std::vector<double>& V = gs.voxels();            // last scan, sensor frame
-  const auto& R = pipe.R();
-  const auto& t = pipe.t();
-  const gelifish::Ground& pl = pipe.plane();
-  std::vector<std::pair<std::int64_t, std::int64_t>> q;
-  for (std::size_t i = 0; i + 2 < V.size(); i += 3) {
-    const double x = V[i], y = V[i + 1], z = V[i + 2];
-    if (x * x + y * y > radius * radius || std::abs(z - (gs.gz() + gs.gx() * x + gs.gy() * y)) >= 0.25) continue;
-    const double bx = R[0] * x + R[1] * y + R[2] * z + t[0];   // aligned-local
-    const double by = R[3] * x + R[4] * y + R[5] * z + t[1];
-    q.emplace_back(static_cast<std::int64_t>(std::floor(bx / cell)), static_cast<std::int64_t>(std::floor(by / cell)));
-  }
-  std::sort(q.begin(), q.end());
-  q.erase(std::unique(q.begin(), q.end()), q.end());
-  static const int kCorner[6][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 0}, {1, 1}, {0, 1}};   // two triangles per cell
-  tri.reserve(6 * q.size());
-  for (const auto& [ix, iy] : q) {
-    for (const auto& c : kCorner) {
-      const double x = static_cast<double>(ix + c[0]) * cell, y = static_cast<double>(iy + c[1]) * cell;
-      geometry_msgs::msg::Point p;
-      p.x = x + (*origin)[0];
-      p.y = y + (*origin)[1];
-      p.z = pl.at(x, y) + (*origin)[2];
-      tri.push_back(p);
-    }
-  }
-  return tri;
 }
 
 }  // namespace gelifish_ros

@@ -40,12 +40,10 @@ or set `cloud_topic` / `world_frame` in a copy of `config/gelifish.yaml` and pas
 |---|---|---|---|
 | `~/scan` | PointCloud2 | the cloud's | the preprocessed scan (one centroid per `preprocess.voxel` voxel): `x y z`, `ground`, `moving` (uint8; online labels) |
 | `~/ground`, `~/moving` | PointCloud2 | the cloud's | those points alone (`publish_ground_cloud`, `publish_moving_cloud`) |
-| `~/keypoints` | PointCloud2 | `world_frame` | persistent keypoints: `x y z`, `id`, `logodds`, `n_novel`, `shape_ok`, and `pos_*`, `shape_*`, `support_*` (the upper triangles xx xy xz yy yz zz of `Sigma_pos`, `Sigma_shape`, `Sigma_support`) |
-| `~/markers` | MarkerArray | `world_frame` | keypoint ellipsoids (`marker_covariance`, `marker_sigma`; shape class colours) and GS's ground patch |
+| `~/keypoints` | PointCloud2 | `world_frame` | the persistent keypoints observed in this scan: `x y z`, `id`, `logodds`, `n_novel`, `shape_ok`, and `pos_*`, `shape_*`, `support_*` (the upper triangles xx xy xz yy yz zz of `Sigma_pos`, `Sigma_shape`, `Sigma_support`) |
+| `~/keypoints_global` | PointCloud2 | `world_frame` | every persistent keypoint so far (the map), same fields |
 
 The labels are per point of the preprocessed scan, not of the input cloud. A topic nobody subscribes to is not built.
-`~/keypoints` carries the whole persistent map unless `keypoints_window` limits it to the keypoints observed in the
-last N scans; the ellipsoids cover the last `marker_window` scans.
 
 ## Parameters
 

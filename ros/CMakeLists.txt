@@ -9,7 +9,6 @@ find_package(rclcpp REQUIRED)
 find_package(rclcpp_components REQUIRED)
 find_package(sensor_msgs REQUIRED)
 find_package(geometry_msgs REQUIRED)
-find_package(visualization_msgs REQUIRED)
 find_package(tf2 REQUIRED)
 find_package(tf2_ros REQUIRED)
 
@@ -25,7 +24,6 @@ target_link_libraries(gelifish_component
   rclcpp_components::component
   ${sensor_msgs_TARGETS}
   ${geometry_msgs_TARGETS}
-  ${visualization_msgs_TARGETS}
   tf2::tf2
   tf2_ros::tf2_ros)
 rclcpp_components_register_node(gelifish_component

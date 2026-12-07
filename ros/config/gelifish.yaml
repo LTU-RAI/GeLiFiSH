@@ -5,28 +5,23 @@ gelifish:
   ros__parameters:
     # Input: a PointCloud2 in the sensor's frame.  A deskewed cloud is preferred (each scan one rigid
     # snapshot), e.g. FAST-LIO's /cloud_registered_body (frame body) or GLIM's deskewed points.
-    cloud_topic: /glim_ros/points
+    cloud_topic: /fast_lio/cloud_registered_lidar
     # The gravity-aligned frame the scan's pose is looked up in (TF: world_frame <- the cloud's frame at its
     # stamp), e.g. FAST-LIO camera_init, GLIM odom / map.
     world_frame: odom
     tf_timeout: 0.1                # s to wait for that transform; the scan is skipped without it
-    input_reliable: false          # reliable input QoS: every scan of a reliable publisher (a bag); false (best
+    input_reliable: true          # reliable input QoS: every scan of a reliable publisher (a bag); false (best
                                    # effort) is what a sensor driver publishes
-    publish_ground_cloud: false    # ~/ground: the scan's ground points alone
-    publish_moving_cloud: false    # ~/moving: the scan's moving points alone
-    publish_markers: true          # ~/markers: keypoint ellipsoids, the ground patch
-    marker_sigma: 2.0              # ellipsoid size, standard deviations
-    marker_covariance: support     # support (the points behind the latest detection) or position (Sigma_pos)
-    marker_window: 50              # scans: ellipsoids only for keypoints observed this recently
-    keypoints_window: 0            # scans: ~/keypoints only those observed this recently; 0 = the whole map
+    publish_ground_cloud: true    # ~/ground: the scan's ground points alone
+    publish_moving_cloud: true    # ~/moving: the scan's moving points alone
 
     preprocess:
       min_range: 3.0
       max_range: 80.0
       voxel: 0.1
     ground:
-      voxel: 0.2 #0.5
-      cell_size: 0.5 #1.0
+      voxel: 0.5
+      cell_size: 1.0
       radius: 20.0
       low_band: 1.0
       step: 0.25
@@ -79,8 +74,8 @@ gelifish:
       novel_frac: 0.3
       N_h: 10
       z_min: 0.0
-      z_max: 5.0 #20.0
-      cell_size: 0.5 #1.0
+      z_max: 20.0
+      cell_size: 1.0
       xy_max: 100.0
       window: 3
       max_kp_per_slice: 0
