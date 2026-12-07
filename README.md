@@ -23,7 +23,7 @@
 
 ## 💡 Introduction
 
-**GeLiFiSH** (**Ge**ometric **Li**DAR **Fi**ltering with **S**equential **H**ypothesis testing) is a LiDAR pipeline for heterogeneous sensors: pose-free **ground**
+**GeLiFiSH** is a LiDAR pipeline for heterogeneous sensors: pose-free **ground**
 segmentation, **moving-point** labels and persistent **keypoint** estimation.
 
 ```
