@@ -1,4 +1,7 @@
-"""Run the pipeline over a dataset sequence: ``python -m gelifish.run --seq <dir> [--frames A-B] [--viz]``.
+"""Run the pipeline over a sequence: ``python -m gelifish.run --seq <dir> [--poses <file>] [--frames A-B] [--viz]``.
+
+``--seq`` is any folder of ``.bin`` scans, with its poses in ``--poses``; or a dataset's (the SemanticKITTI layout,
+a HeLiPR session), whose ground truth it runs on unless ``--poses`` gives others (:mod:`gelifish.io`).
 
 Headless by default.  On a terminal, a live table redrawn in place: the progress, then one row per recent scan
 (points, ground and moving counts, keypoint counters, times), as many rows and columns as the window holds.  Piped
@@ -14,7 +17,7 @@ import sys
 from pathlib import Path
 
 from gelifish import _core, config
-from gelifish.io import Sequence
+from gelifish.io import Sequence, read_pose_file
 from gelifish.pipeline import Gelifish, Scan
 from gelifish.table import Table
 
@@ -33,12 +36,17 @@ def stats(report, ground: int, moving) -> dict:
 
 
 def main(argv=None, viz: bool = False) -> None:
-    """A fresh pipeline over ``--frames A-B`` (B inclusive, open end allowed) of a
-    SemanticKITTI-layout sequence (SemanticKITTI, HeLiMOS) or a raw HeLiPR
-    ``<Seq>/Deskewed_LiDAR/<Sensor>``."""
+    """A fresh pipeline over ``--frames A-B`` (B inclusive, open end allowed) of any folder of
+    scans with ``--poses``, or of a SemanticKITTI-layout sequence (SemanticKITTI, HeLiMOS) or a raw
+    HeLiPR ``<Seq>/Deskewed_LiDAR/<Sensor>`` on its ground truth or ``--poses``."""
     ap = argparse.ArgumentParser(description="run gelifish over a sequence")
     ap.add_argument("--seq", type=Path, required=True,
-                    help="sequence directory (velodyne/, poses.txt), or HeLiPR <Seq>/Deskewed_LiDAR/<Sensor>")
+                    help="folder of .bin scans (float32 x y z i, in the numeric order of their names); or a "
+                         "dataset's: SemanticKITTI layout (velodyne/, poses.txt) or HeLiPR <Seq>/Deskewed_LiDAR/<Sensor>")
+    ap.add_argument("--poses", type=Path, default=None,
+                    help="poses file, sensor -> world, taken as they are: .npy of (n, 4, 4) or text rows of 12 "
+                         "(KITTI 3x4), one per scan; or text rows of 8 (TUM t x y z qx qy qz qw; t in s or ns), "
+                         "nearest in time.  Default: the dataset's ground truth; needed where there is none")
     ap.add_argument("--frames", default="0-", help="A-B, e.g. 3990-4500 or 3990-")
     ap.add_argument("--log-every", type=int, default=10,
                     help="not on a terminal: print the pipeline's summary line every N scans (0 = never)")
@@ -51,10 +59,15 @@ def main(argv=None, viz: bool = False) -> None:
     lo, _, hi = a.frames.partition("-")
     start, stop = int(lo or 0), int(hi) + 1 if hi else None
     cfg = config.from_args(a)
-    print(_core.banner(cfg, shutil.get_terminal_size().columns,
-                       [("seq", str(a.seq)), ("frames", a.frames), ("viz", str(a.viz).lower())]), flush=True)
-    est = Gelifish(cfg)
     seq = Sequence(a.seq)
+    if a.poses is not None:
+        seq.poses = read_pose_file(a.poses, seq.stamps)
+    elif not seq.has_gt:
+        ap.error(f"{a.seq}: no ground truth here; give the poses (--poses)")
+    print(_core.banner(cfg, shutil.get_terminal_size().columns,
+                       [("seq", str(a.seq)), ("poses", str(a.poses or "ground truth")), ("frames", a.frames),
+                        ("viz", str(a.viz).lower())]), flush=True)
+    est = Gelifish(cfg)
     v = None
     if a.viz:
         from gelifish.viz import Viewer
@@ -75,7 +88,7 @@ def main(argv=None, viz: bool = False) -> None:
                     table.add(stats(report, int(est.ground_labels().sum()), moving))
                 elif a.log_every and report.scan_index % a.log_every == 0:
                     print(est.summary(), flush=True)
-                if v is not None and v.on_frame(report, stamp, T) is False:
+                if v is not None and v.on_scan(report, stamp, T) is False:
                     break
             if table:
                 table.draw()

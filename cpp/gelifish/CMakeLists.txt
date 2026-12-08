@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(gelifish VERSION 1.0.0 LANGUAGES CXX)
+project(gelifish VERSION 1.0.1 LANGUAGES CXX)
 
 # GeLiFiSH's core: every lane, header-only, no Python.  Use it with
 #   add_subdirectory(<this folder>)          (e.g. a git submodule), or

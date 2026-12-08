@@ -33,7 +33,11 @@ and optionally a time stamp. Where they come from is up to you; there are three 
 | HeLiPR | `<root>/<Seq>/Deskewed_LiDAR/<Sensor>` | `<t_ns>.bin` (float32 x y z i); poses from `<root>/<Seq>/LiDAR_GT/<Sensor>_gt.txt` (`t_ns x y z qx qy qz qw`, local frame), nearest in time |
 | HeLiPR raw | `<root>/<Seq>/LiDAR/<Sensor>` | the sensors' own records (`gelifish.io.HELIPR_RAW`), same poses |
 
-KITTI poses go through `inv(Tr) P Tr` into the LiDAR frame. HeLiPR rotations have their pitch negated
-(`read_helipr_gt`: the files' pitch runs opposite to their own scans). A HeLiPR session without a GT file
-gets identity poses (`Sequence.has_gt` is False). Returns nearer than 0.5 m (no-returns) are dropped.
+KITTI poses go through `inv(Tr) P Tr` into the LiDAR frame. The 2023 HeLiPR GT files (Town1, Town2) run
+their pitch opposite to their own scans; later ones (Town3, Roundabout, the v2 GT) do not. So HeLiPR
+rotations have their pitch negated unless FAST-LIO's poses beside the session
+(`<root>/<Seq>/fast_lio/<Sensor>_poses.npy`) show the file's pitch already runs with the scans
+(`gelifish.io.pitch_runs_opposite`); without them, it is negated. A HeLiPR session without a GT file, or
+any other folder of `.bin` scans, has no poses (`Sequence.has_gt` is False): give them from a file
+(`gelifish.run --poses`, `gelifish.io.read_pose_file`). Returns nearer than 0.5 m (no-returns) are dropped.
 

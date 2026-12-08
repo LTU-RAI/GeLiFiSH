@@ -84,7 +84,7 @@ pip install scikit-build-core pybind11 cmake ninja
 pip install --no-build-isolation -e "./python[viz]"      # viz: the live viewer, optional
 
 python3 -c "import gelifish; print(gelifish.__version__)"
-# v1.0.0
+# v1.0.1
 ```
 
 Full details, extras and the C++ setup are in [Installation](docs/installation.md).
@@ -107,11 +107,14 @@ kp = est.keypoints_world()                # persistent: p, Sigma_pos, Sigma_supp
 
 ```bash
 . .venv/bin/activate                          # the venv from the Quickstart
+python -m gelifish.run --seq <folder of .bin scans> --poses <poses file> [--frames A-B] [--viz]
 python -m gelifish.run --seq <HeLiMOS>/Deskewed_LiDAR/Ouster --frames 3990-4500 [--set mos.grow=false] [--viz]
 ```
 
-Runs any SemanticKITTI-layout sequence or a raw HeLiPR session headless, with a live table in the terminal;
-`--viz` also opens the live viewer.
+Runs headless, with a live table in the terminal; `--viz` also opens the live viewer. `--seq` is any folder of
+`.bin` scans (float32 x y z i), with its poses in `--poses`: a `.npy` of `(n, 4, 4)` or text rows of 12 (KITTI
+3x4), one per scan, or text rows of 8 (TUM `t x y z qx qy qz qw`), nearest in time. A dataset's sequence
+(SemanticKITTI layout, HeLiPR session) runs on its ground truth unless `--poses` gives others.
 
 ## 📚 Documentation
 
