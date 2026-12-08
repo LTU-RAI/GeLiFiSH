@@ -1,9 +1,13 @@
 <div align="center">
 
-# Recursive LiDAR Keypoint Estimation with Ground and Moving Object Segmentation
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/logo_dark.svg">
+  <img src="assets/logo_light.svg" alt="GeLiFiSH: Geometric LiDAR Filtering with Sequential Hypothesis testing">
+</picture>
+
+### Recursive LiDAR Keypoint Estimation with Ground and Moving Object Segmentation
 
 [![arXiv](https://img.shields.io/badge/Arxiv-2611.30402-b31b1b.svg?logo=arXiv)](https://arxiv.org/abs/2611.30402)
-
 ![Python](https://img.shields.io/badge/Python-00599C?logo=python&logoColor=ffdd54)
 ![C++](https://img.shields.io/badge/C++-00599C?logo=cplusplus&logoColor=white)
 ![ROS 2](https://img.shields.io/badge/ROS_2-Jazzy-22314E?logo=ros&logoColor=white)
@@ -13,13 +17,6 @@
 [**Nikolaos Stathoulopoulos**](https://github.com/nstathou) · [**George Nikolakopoulos**](https://github.com/geonikolak)
 
 </div>
-
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/gelifish_dark.gif">
-    <img src="assets/gelifish_light.gif" alt="GeLiFiSH" width="412">
-  </picture>
-</p>
 
 ## 💡 Introduction
 
@@ -68,6 +65,7 @@ average keypoint repeatability among the compared detectors.
 
 ## 📰 Latest News
 
+- **[2026-12-08]** 🏷️ **v1.0.1** — `gelifish.run` takes any folder of `.bin` scans, with poses from a file (`--poses`: `.npy`, KITTI or TUM rows), HeLiPR poses get the pitch sign each GT version needs, and the live viewer is updated. See [Run](#️-run) and [Data](docs/data.md).
 - **[2026-12-07]** 🎉 The code is **live**: v1.0.0 is released with the C++ core, Python bindings, ROS 2 node and evaluation scripts.
 - **[2026-12-07]** 🏷️ Tag [`iv27`](https://github.com/LTU-RAI/GeLiFiSH/tree/iv27) reproduces the paper results.
 - **[2026-11-14]** 📤 The paper is **submitted**, and the preprint is on [arXiv](https://arxiv.org/abs/2611.30402).
