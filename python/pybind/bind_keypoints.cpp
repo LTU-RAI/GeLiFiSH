@@ -23,11 +23,14 @@ py::array_t<T> to_array(const std::vector<T>& v) {
 }
 
 // Every track field as a dict of numpy arrays, live tracks then the retired
-// ones, with Sigma_pos (Estimator::sigma_pos).
-py::dict tracks_to_dict(const Estimator& e) {
+// ones from index retired_from on (retire order), with Sigma_pos
+// (Estimator::sigma_pos).  A retired track never changes, so a caller that
+// kept the first retired_from of them asks only for the rest.
+py::dict tracks_to_dict(const Estimator& e, std::size_t retired_from = 0) {
   const std::vector<Keypoint>& live = e.tracks();
   const std::vector<Keypoint>& retired = e.retired();
-  const auto N = static_cast<py::ssize_t>(live.size() + retired.size());
+  retired_from = std::min(retired_from, retired.size());
+  const auto N = static_cast<py::ssize_t>(live.size() + retired.size() - retired_from);
   py::array_t<std::int64_t> id(N), slice_id(N), state(N), n_novel(N), n_seen(N), n_miss(N),
       n_flicker(N), first_scan(N), last_scan(N), last_novel_scan(N), n_shape(N), n_support(N);
   py::array_t<double> logodds(N), score(N), first_stamp(N), last_novel_stamp(N), St(N), t_ref(N);
@@ -82,7 +85,7 @@ py::dict tracks_to_dict(const Estimator& e) {
     ++i;
   };
   for (const auto& t : live) put(t);
-  for (const auto& t : retired) put(t);
+  for (std::size_t r = retired_from; r < retired.size(); ++r) put(retired[r]);
 
   py::dict d;
   d["id"] = id; d["mu"] = mu;
@@ -164,8 +167,10 @@ void bind_keypoints(py::module_& m) {
                                return static_cast<std::int64_t>(e.retired().size());
                              })
       .def("snapshot",
-           [](const Estimator& e) { return tracks_to_dict(e); },
-           "Every track field as a dict of arrays (live then retired).")
+           [](const Estimator& e, std::size_t retired_from) { return tracks_to_dict(e, retired_from); },
+           py::arg("retired_from") = 0,
+           "Every track field as a dict of arrays: the live tracks, then the retired ones from index "
+           "retired_from on (retire order; they never change).")
       .def(
           "update",
           [](Estimator& e, const Points& Pa, const Points& sensor, const Points& plane, double stamp,

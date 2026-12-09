@@ -144,12 +144,14 @@ class KeypointEstimator:
     def n_tracks(self) -> int:
         return int(self._est.n_live + self._est.n_retired)
 
-    def track_arrays(self) -> dict:
+    def track_arrays(self, retired_from: int = 0) -> dict:
         """Every track's state as arrays: ``mu``, ``Sigma_pos``, ``Sigma_support``, ``state``,
         ``logodds``, ``Sigma_shape``, ``shape_ok`` and the counters, in the estimator's chain order
         (live then retired).  ``alive`` is True for the tracks still inside the local window, which
-        the estimator re-examines every scan, False for the retired ones it has finished with."""
-        s = self._est.snapshot()
+        the estimator re-examines every scan, False for the retired ones it has finished with.
+        ``retired_from``: only the retired tracks from that index on (retire order, ``n_retired`` in
+        all) -- a retired track never changes, so a caller that kept the earlier ones skips them."""
+        s = self._est.snapshot(int(retired_from))
         alive = np.zeros(len(s["id"]), dtype=bool)
         alive[: int(self._est.n_live)] = True
         s["alive"] = alive
