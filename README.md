@@ -10,6 +10,7 @@
 [![arXiv](https://img.shields.io/badge/Arxiv-2611.30402-b31b1b.svg?logo=arXiv)](https://arxiv.org/abs/2611.30402)
 ![Python](https://img.shields.io/badge/Python-00599C?logo=python&logoColor=ffdd54)
 ![C++](https://img.shields.io/badge/C++-00599C?logo=cplusplus&logoColor=white)
+![Learning-free](https://img.shields.io/badge/Learning--free-55A868)
 ![ROS 2](https://img.shields.io/badge/ROS_2-Jazzy-22314E?logo=ros&logoColor=white)
 [![InLiER](https://img.shields.io/badge/InLiER-keypoint_detector-4C72B0)](https://github.com/LTU-RAI/InLiER)
 [![GS](https://img.shields.io/badge/GS-ground_segmentation-DA8BC3)](docs/library.md#each-block-on-its-own)
