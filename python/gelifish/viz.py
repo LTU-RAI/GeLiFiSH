@@ -200,6 +200,9 @@ GROUND_SCALE = 0.7
 GROUND, MOVING = 1, 2
 GROUND_THICKNESS = 0.04
 COV_THICKNESS = 0.05
+#: Retired tracks per drawable: they are drawn once, in chunks of this many, so a scan
+#: re-uploads at most one chunk however large the map has grown.
+RETIRED_CHUNK = 20000
 #: Keypoint-covariance ellipsoid resolution.  Sixteen segments is a circle at
 #: the size these are drawn and an eighth of the vertices of a smooth one.
 COV_SEGMENTS = 16
@@ -496,6 +499,11 @@ class Viewer:
         self._show_ground = True
         self._show_cov = True
         self._n_drawn = (0, 0)
+        # Retired tracks drawn so far (_retire): how many retired tracks are taken, how many of them
+        # drawn, the full chunks, the open chunk's (points, colours) parts, and the knobs they were drawn under.
+        self._ret_n = self._ret_drawn = self._ret_chunks = 0
+        self._ret_open: list = []
+        self._ret_key = None
         self._show_candidates = True
         self._ground_cell = 1.0
         self._buffer_stride = 2
@@ -618,41 +626,33 @@ class Viewer:
         Base's `_draw_colored` cannot serve here either -- it codes height, and
         the point of this panel is that the estimator knows more about a
         keypoint than where it is.
-        """
-        t = self._est.keypoints.track_arrays()
-        mu_local = t["mu"]
-        if not len(mu_local):
-            self._viewer.remove_drawable("kp/mu")
-            self._viewer.remove_drawable("kp/cov")
-            return
 
-        persistent = t["state"] == int(KeypointState.PERSISTENT)
-        keep = persistent if not self._show_candidates else np.ones(len(mu_local), bool)
+        Only the live tracks are redrawn each scan.  A retired track never
+        changes, so it is coloured once, when it retires, into chunks of
+        RETIRED_CHUNK points that are never touched again (:meth:`_retire`):
+        redrawing the whole map each scan is what made a long run crawl.
+        """
+        # The retired chunks are drawn under these knobs; another look redraws them.
+        key = (self._kp_color, self._kp_size, tuple(KP_FLAT))
+        if key != self._ret_key:
+            self._drop_retired()
+            self._ret_key = key
+        t = self._est.keypoints.track_arrays(retired_from=self._ret_n)
+        n_live = int(t["alive"].sum())               # live first, then the newly retired
+        self._retire(t, n_live)
+
+        persistent = t["state"][:n_live] == int(KeypointState.PERSISTENT)
+        keep = persistent if not self._show_candidates else np.ones(n_live, bool)
+        self._n_drawn = (int(keep.sum()) + self._ret_drawn, int(keep.sum()))
         if not keep.any():
             self._viewer.remove_drawable("kp/mu")
             self._viewer.remove_drawable("kp/cov")
             return
 
-        mu = self._local(self._est.to_world(mu_local[keep]))
-        tau = max(float(self._est.cfg.keypoints.tau_logodds), 1e-9)
-        evidence = t["logodds"][keep] / tau
-        if self._kp_color == "height":
-            rgba = _height_colors(mu, _TURBO, self._span)
-        elif self._kp_color == "evidence":
-            rgba = np.ones((len(mu), 4), dtype=np.float32)
-            rgba[:, :3] = _ramp(evidence, _TURBO) / 255.0
-        elif self._kp_color == "flat":
-            rgba = np.tile(np.asarray(KP_FLAT, dtype=np.float32), (len(mu), 1))
-        else:
-            rgba = np.ones((len(mu), 4), dtype=np.float32)
-            rgba[:, :3] = _shape_colors(t["Sigma_shape"][keep], t["shape_ok"][keep],
-                                        t["n_shape"][keep])
-            # Brightness carries the evidence: an almost-persistent track reads
-            # brighter than a fresh spawn, so the test is visible as it happens.
-            ramp = np.clip(evidence, LOGODDS_FLOOR, 1.0)
-            rgba[:, :3] *= ramp.astype(np.float32)[:, None]
-        rgba[~persistent[keep], 3] = CANDIDATE_ALPHA
-
+        idx = np.flatnonzero(keep)
+        mu = self._local(self._est.to_world(t["mu"][idx]))
+        rgba = self._kp_rgba(mu, t, idx)
+        rgba[~persistent[idx], 3] = CANDIDATE_ALPHA
         self._viewer.update_drawable(
             "kp/mu", self._glk.create_pointcloud_buffer(mu, rgba),
             self._guik.VertexColor().set_point_shape(self._kp_size, True, True))
@@ -660,22 +660,63 @@ class Viewer:
         if not self._show_cov:
             self._viewer.remove_drawable("kp/cov")
             return
-        # Ellipsoids only for the tracks still in the buffer.  A retired
-        # track's covariance stopped changing when it left, so its
-        # wireframe says nothing new -- and drawing every one of them, 96 line
-        # vertices each re-uploaded per scan, is what made a long run crawl.
-        # The keypoints themselves are all still drawn, as points.
-        alive = t["alive"][keep]
-        if not alive.any():
-            self._viewer.remove_drawable("kp/cov")
-            self._n_drawn = (int(keep.sum()), 0)
+        # Ellipsoids only for the live tracks.  A retired track's covariance
+        # stopped changing when it left, so its wireframe says nothing new --
+        # and drawing every one of them, 96 line vertices each re-uploaded per
+        # scan, is what made a long run crawl.  No rotation: local = world.
+        S = t["Sigma_pos" if self._cov_mode == "position" else "Sigma_support"][idx]
+        segs = ellipsoid_lines(mu, S, self._sigma)
+        self._lines("kp/cov", segs.reshape(-1, 3), np.repeat(rgba, segs.shape[1], axis=0), COV_THICKNESS)
+
+    def _kp_rgba(self, mu: np.ndarray, t: dict, idx: np.ndarray) -> np.ndarray:
+        """(m, 4) RGBA of tracks ``idx`` of ``t`` (a track_arrays snapshot), drawn at ``mu``, under
+        the keypoint colour mode."""
+        tau = max(float(self._est.cfg.keypoints.tau_logodds), 1e-9)
+        evidence = t["logodds"][idx] / tau
+        if self._kp_color == "height":
+            return _height_colors(mu, _TURBO, self._span)
+        if self._kp_color == "evidence":
+            rgba = np.ones((len(mu), 4), dtype=np.float32)
+            rgba[:, :3] = _ramp(evidence, _TURBO) / 255.0
+            return rgba
+        if self._kp_color == "flat":
+            return np.tile(np.asarray(KP_FLAT, dtype=np.float32), (len(mu), 1))
+        rgba = np.ones((len(mu), 4), dtype=np.float32)
+        rgba[:, :3] = _shape_colors(t["Sigma_shape"][idx], t["shape_ok"][idx], t["n_shape"][idx])
+        # Brightness carries the evidence: an almost-persistent track reads
+        # brighter than a fresh spawn, so the test is visible as it happens.
+        rgba[:, :3] *= np.clip(evidence, LOGODDS_FLOOR, 1.0).astype(np.float32)[:, None]
+        return rgba
+
+    def _retire(self, t: dict, n_live: int) -> None:
+        """Add the tracks retired since the last call (``t``'s rows from ``n_live`` on) to the open
+        retired chunk, re-uploading only that chunk; a full one is left as it is and a new one
+        opened.  Height colours are those of the scan they retired at."""
+        n_new = len(t["mu"]) - n_live
+        if n_new <= 0:
             return
-        # No rotation: local = world.
-        S = t["Sigma_pos" if self._cov_mode == "position" else "Sigma_support"][keep][alive]
-        segs = ellipsoid_lines(mu[alive], S, self._sigma)
-        self._lines("kp/cov", segs.reshape(-1, 3),
-                    np.repeat(rgba[alive], segs.shape[1], axis=0), COV_THICKNESS)
-        self._n_drawn = (int(keep.sum()), int(alive.sum()))
+        self._ret_n += n_new
+        idx = n_live + np.flatnonzero(t["state"][n_live:] == int(KeypointState.PERSISTENT))
+        if not len(idx):
+            return
+        mu = self._local(self._est.to_world(t["mu"][idx]))
+        self._ret_open.append((mu, self._kp_rgba(mu, t, idx)))
+        self._ret_drawn += len(idx)
+        P = np.concatenate([m for m, _ in self._ret_open])
+        C = np.concatenate([c for _, c in self._ret_open])
+        self._viewer.update_drawable(
+            f"kp/retired/{self._ret_chunks}", self._glk.create_pointcloud_buffer(P, C),
+            self._guik.VertexColor().set_point_shape(self._kp_size, True, True))
+        if len(P) >= RETIRED_CHUNK:
+            self._ret_chunks += 1
+            self._ret_open = []
+
+    def _drop_retired(self) -> None:
+        """Remove the retired chunks; the next draw rebuilds them from the first retired track."""
+        for i in range(self._ret_chunks + 1):
+            self._viewer.remove_drawable(f"kp/retired/{i}")
+        self._ret_n = self._ret_drawn = self._ret_chunks = 0
+        self._ret_open = []
 
     def _draw_ground(self) -> None:
         """The fitted plane as a wireframe over the footprint it is supported on."""
@@ -798,6 +839,7 @@ class Viewer:
         else:
             self._viewer.remove_drawable("kp/mu")
             self._viewer.remove_drawable("kp/cov")
+            self._drop_retired()
         if self._show_ground:
             self._draw_ground()
         else:

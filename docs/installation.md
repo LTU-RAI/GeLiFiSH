@@ -7,7 +7,7 @@ python -m venv .venv && . .venv/bin/activate
 pip install scikit-build-core pybind11 cmake ninja
 pip install --no-build-isolation -e "./python[viz]"      # viz: the live viewer, optional
 
-python3 -c "import gelifish; print(gelifish.__version__)"      # v1.0.1
+python3 -c "import gelifish; print(gelifish.__version__)"      # v1.0.2
 ```
 
 The core needs numpy, scipy, pyyaml, tqdm (progress bars) and Eigen headers. OpenMP is used if found: the ring's votes,

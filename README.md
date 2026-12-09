@@ -86,7 +86,7 @@ pip install scikit-build-core pybind11 cmake ninja
 pip install --no-build-isolation -e "./python[viz]"      # viz: the live viewer, optional
 
 python3 -c "import gelifish; print(gelifish.__version__)"
-# v1.0.1
+# v1.0.2
 ```
 
 Full details, extras and the C++ setup are in [Installation](docs/installation.md).
