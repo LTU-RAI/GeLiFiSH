@@ -11,6 +11,9 @@
 ![Python](https://img.shields.io/badge/Python-00599C?logo=python&logoColor=ffdd54)
 ![C++](https://img.shields.io/badge/C++-00599C?logo=cplusplus&logoColor=white)
 ![ROS 2](https://img.shields.io/badge/ROS_2-Jazzy-22314E?logo=ros&logoColor=white)
+[![InLiER](https://img.shields.io/badge/InLiER-keypoint_detector-4C72B0)](https://github.com/LTU-RAI/InLiER)
+[![GS](https://img.shields.io/badge/GS-ground_segmentation-DA8BC3)](docs/library.md#each-block-on-its-own)
+[![MOS](https://img.shields.io/badge/MOS-moving_object_segmentation-C44E52)](docs/library.md#each-block-on-its-own)
 [![MIT License](https://img.shields.io/badge/License-MIT-green.svg)](https://choosealicense.com/licenses/mit/)
 ![Linux](https://img.shields.io/badge/Linux-FCC624?logo=linux&logoColor=black)
 
@@ -50,12 +53,12 @@ average keypoint repeatability among the compared detectors.
 
 <table>
   <tr>
-    <td align="center"><b>Ouster OS2-128</b><br><img src="assets/helipr_ouster.gif" alt="GeLiFiSH on HeLiPR, Ouster OS2-128" width="100%"/></td>
-    <td align="center"><b>Aeva Aeries II</b><br><img src="assets/helipr_aeva.gif" alt="GeLiFiSH on HeLiPR, Aeva Aeries II" width="100%"/></td>
+    <td align="center"><img src="assets/sensors/ouster.png" alt="" height="24" align="absmiddle"> <b>Ouster OS2-128</b><br><img src="assets/helipr_ouster.gif" alt="GeLiFiSH on HeLiPR, Ouster OS2-128" width="100%"/></td>
+    <td align="center"><img src="assets/sensors/aeva.png" alt="" height="24" align="absmiddle"> <b>Aeva Aeries II</b><br><img src="assets/helipr_aeva.gif" alt="GeLiFiSH on HeLiPR, Aeva Aeries II" width="100%"/></td>
   </tr>
   <tr>
-    <td align="center"><b>Livox Avia</b><br><img src="assets/helipr_avia.gif" alt="GeLiFiSH on HeLiPR, Livox Avia" width="100%"/></td>
-    <td align="center"><b>Velodyne VLP-16</b><br><img src="assets/helipr_velodyne.gif" alt="GeLiFiSH on HeLiPR, Velodyne VLP-16" width="100%"/></td>
+    <td align="center"><img src="assets/sensors/avia.png" alt="" height="24" align="absmiddle"> <b>Livox Avia</b><br><img src="assets/helipr_avia.gif" alt="GeLiFiSH on HeLiPR, Livox Avia" width="100%"/></td>
+    <td align="center"><img src="assets/sensors/velodyne.png" alt="" height="24" align="absmiddle"> <b>Velodyne VLP-16</b><br><img src="assets/helipr_velodyne.gif" alt="GeLiFiSH on HeLiPR, Velodyne VLP-16" width="100%"/></td>
   </tr>
 </table>
 
